@@ -272,7 +272,7 @@ void ServerNetwork::PublishLobby()
     }
 }
 
-void ServerNetwork::CloseLobby(SessionId leaverId)
+void ServerNetwork::CloseLobby(SessionId leaverId, std::uint8_t reason)
 {
     if (!lobbyRoom || !IsLobbyMember(leaverId)) {
         return;
@@ -291,18 +291,12 @@ void ServerNetwork::CloseLobby(SessionId leaverId)
             const auto index =
                 static_cast<std::size_t>(
                     it - room.members.begin());
-            RoundController controller(room, world);
 
+            RoundController controller(room, world);
             if (const auto* session = FindSession(leaverId)) {
                 controller.RecordPosition(leaverId, session->z);
             }
-
-            controller.RecordDeath(
-                leaverId,
-                currentTick,
-                true
-            );
-
+            controller.RecordDeath(leaverId, currentTick, true);
             room.members[index] = 0;
         }
 
@@ -314,6 +308,7 @@ void ServerNetwork::CloseLobby(SessionId leaverId)
             auto packet = LobbyWire::MakePacket(
                 LobbyWire::RoomClose, 1);
 
+            packet[12] = reason;
             SendLobby(*leaver, std::move(packet));
         }
 
@@ -355,13 +350,13 @@ void ServerNetwork::CloseLobby(SessionId leaverId)
             session->snapshotting = false;
             session->itemSnapshotPending = false;
             session->roundId = 0;
-           
 
             items.RemovePlayer(session->id);
 
             auto packet = LobbyWire::MakePacket(
                 LobbyWire::RoomClose, 1);
 
+            packet[12] = reason;
             SendLobby(*session, std::move(packet));
         }
     }
@@ -587,6 +582,110 @@ bool ServerNetwork::ProcessPackets(
                         static_cast<std::uint32_t>(tick));
                 }
             }
+
+            offset += size;
+            continue;
+        }
+
+        if (p[3] == Wire::Rematch || p[3] == Wire::RematchOpen) {
+            const bool opening = p[3] == Wire::RematchOpen;
+            if ((opening && size != Wire::HeaderSize) ||
+                (!opening && (size != Wire::RematchSize || p[12] > 1))) {
+                return false; //FIX의 재경기 요청 형식 검사
+            }
+
+            if (!lobbyRoom ||
+                lobbyRoom->phase != ServicePhase::RESULT ||
+                !IsRoundMember(s.id))
+            {
+                SendLobbyError(
+                    s, LobbyWire::BadPhase, p[3], seq);
+
+                offset += size;
+                continue;
+            }
+
+            if (round == 0 ||
+                round != lobbyRoom->roundId ||
+                round != s.roundId)
+            {
+                SendLobbyError(
+                    s, LobbyWire::Stale, p[3], seq);
+
+                offset += size;
+                continue;
+            }
+
+            // 사망한 관전자도 포함해 현재 경기 참가자 3명 연결 확인
+            const bool allConnected = std::all_of(
+                lobbyRoom->members.begin(),
+                lobbyRoom->members.end(),
+                [this](SessionId id) {
+                    const auto* session = FindSession(id);
+
+                    return id != 0 &&
+                        session &&
+                        session->socket != INVALID_SOCKET &&
+                        !session->drop &&
+                        session->roundId == lobbyRoom->roundId;
+                });
+
+            const bool hasDeparted = std::any_of(
+                world.Players().begin(), world.Players().end(),
+                [](const PlayerState& player) {
+                    return player.departed;
+                });
+
+            if (!allConnected || hasDeparted) {
+                SendLobbyError(
+                    s, LobbyWire::BadPhase, p[3], seq);
+
+                offset += size;
+                continue;
+            }
+
+            const auto member = std::find(
+                lobbyRoom->members.begin(), lobbyRoom->members.end(), s.id);
+            const auto slot = static_cast<std::size_t>(
+                member - lobbyRoom->members.begin());
+
+            if (opening) {
+                if (!lobbyRoom->rematchOpened[slot]) {
+                    // 중복 알림으로 개인별 30초를 연장하지 않음
+                    lobbyRoom->rematchOpened[slot] = true;
+                    lobbyRoom->rematchOpenedTick[slot] = tick;
+                    std::cout << "[REMATCH OPEN] round=" << round
+                        << " player=" << s.id << " tick=" << tick << '\n';
+                }
+                offset += size;
+                continue;
+            }
+
+            if (!lobbyRoom->rematchOpened[slot]) {
+                SendLobbyError(s, LobbyWire::BadPhase, p[3], seq);
+                offset += size;
+                continue; //STATS 확인 전 투표 거절
+            }
+
+            if (tick - lobbyRoom->rematchOpenedTick[slot] >=
+                Wire::RematchTimeoutTicks)
+            {
+                CloseLobby(s.id, LobbyWire::CloseTimeout);
+                offset += size;
+                continue; //제한 시간이 지난 투표는 저장하지 않음
+            }
+
+            // 기존 투표 처리 함수 재사용
+            RematchController controller(*lobbyRoom, world);
+            controller.SetVote(s.id, p[12] != 0);
+
+            PublishRematchState(); //서버에 저장된 투표 상태 전체 통지
+            TryResolveRematch(); //비동의와 전원 동의는 즉시 처리
+
+            std::cout << "[REMATCH RECEIVED] round=" << round
+                << " player=" << s.id
+                << " agree=" << static_cast<unsigned>(p[12])
+                << '\n';
 
             offset += size;
             continue;
@@ -835,6 +934,8 @@ void ServerNetwork::Tick(std::uint64_t tick)
         }
     }
 
+
+    TryResolveRematch();
 
     if (lobbyRoom &&
         lobbyRoom->phase == ServicePhase::LOADING &&
@@ -1282,7 +1383,7 @@ void ServerNetwork::StartRoundSnapshots()
 
         session->z = 0;
         session->rotation = 0;
-       
+
 
         session->visualValid = false;
         session->visualTick = 0;
@@ -1787,9 +1888,13 @@ void ServerNetwork::TryFinishRound()
         RematchVote::UNSET
     );
 
+    lobbyRoom->rematchOpened.fill(false);
+    lobbyRoom->rematchOpenedTick.fill(0);
     lobbyRoom->phase = ServicePhase::RESULT;
 
     PublishResult();
+    PublishRematchState();
+    TryResolveRematch();
 
     std::cout
         << "[RESULT] round="
@@ -1884,6 +1989,111 @@ void ServerNetwork::PublishResult()
         {
             SendGame(*session, packet);
         }
+    }
+}
+
+void ServerNetwork::PublishRematchState()
+{
+    if (!lobbyRoom ||
+        lobbyRoom->phase != ServicePhase::RESULT)
+    {
+        return;
+    }
+
+    std::array<TransportSession*, 3> recipients{};
+
+    // 현재 경기 참가자 3명이 연결을 유지할 때만 투표 상태 전송
+    for (std::size_t i = 0; i < recipients.size(); ++i) {
+        const auto& player = world.Players()[i];
+        auto* session = FindSession(player.playerId);
+
+        if (player.departed ||
+            !IsRoundMember(player.playerId) ||
+            !session ||
+            session->socket == INVALID_SOCKET ||
+            session->drop ||
+            session->roundId != lobbyRoom->roundId)
+        {
+            return;
+        }
+
+        recipients[i] = session;
+    }
+
+    std::vector<std::uint8_t> packet(
+        Wire::RematchStateSize, 0);
+
+    packet[3] = Wire::RematchState;
+    packet[12] =
+        static_cast<std::uint8_t>(recipients.size());
+
+    for (std::size_t i = 0; i < recipients.size(); ++i) {
+        auto* data =
+            packet.data() + 13 + i * Wire::RematchVoteSize;
+
+        // SetVote에서 사용하는 서버 월드의 참가자 순서 재사용
+        Wire::Write32(data, world.Players()[i].playerId);
+
+        data[4] = static_cast<std::uint8_t>(
+            lobbyRoom->rematchVotes[i]);
+    }
+
+    for (auto* session : recipients) {
+        // 기존 경기 번호 설정과 송신 큐 처리 재사용
+        SendGame(*session, packet);
+    }
+}
+
+void ServerNetwork::TryResolveRematch()
+{
+    if (!lobbyRoom || lobbyRoom->phase != ServicePhase::RESULT) {
+        return;
+    }
+
+    const bool allConnected = std::all_of(
+        lobbyRoom->members.begin(), lobbyRoom->members.end(),
+        [this](SessionId id) {
+            const auto* session = FindSession(id);
+            return id != 0 && session &&
+                session->socket != INVALID_SOCKET && !session->drop &&
+                session->roundId == lobbyRoom->roundId;
+        });
+
+    bool timedOut = false;
+    for (std::size_t i = 0; i < lobbyRoom->members.size(); ++i) {
+        if (lobbyRoom->rematchOpened[i] &&
+            lobbyRoom->rematchVotes[i] == RematchVote::UNSET &&
+            currentTick - lobbyRoom->rematchOpenedTick[i] >=
+                Wire::RematchTimeoutTicks)
+        {
+            timedOut = true;
+            break; //이미 응답한 참가자는 제외
+        }
+    }
+
+    RematchController controller(*lobbyRoom, world);
+    const auto decision = !allConnected || timedOut
+        ? RematchDecision::CLOSE : controller.Evaluate();
+    if (decision == RematchDecision::WAIT) {
+        return;
+    }
+    if (decision == RematchDecision::CLOSE) {
+        for (const auto id : lobbyRoom->members) {
+            if (id != 0) {
+                std::cout << "[REMATCH CLOSE] round=" << lobbyRoom->roundId
+                    << " timeout=" << timedOut << '\n';
+                CloseLobby(id, timedOut
+                    ? LobbyWire::CloseTimeout : LobbyWire::CloseNormal);
+                return;
+            }
+        }
+        return;
+    }
+
+    RoundController roundController(*lobbyRoom, world);
+    if (roundController.BeginRound(true)) {
+        StartRoundSnapshots(); //READY 생략, 기존 맵·아이템 초기화 재사용
+        std::cout << "[REMATCH LOADING] round=" << lobbyRoom->roundId << '\n';
     }
 }
 

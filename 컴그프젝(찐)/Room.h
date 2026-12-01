@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "WorldState.h"
 #include "ResultTypes.h"
@@ -66,6 +66,8 @@ struct RoomState {
     std::array<bool, 3> loaded{};
 
     std::array<RematchVote, 3> rematchVotes{};
+    std::array<bool, 3> rematchOpened{};
+    std::array<std::uint64_t, 3> rematchOpenedTick{};
 
     std::array<RoundRecord, 3> records{};
 

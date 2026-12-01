@@ -54,7 +54,7 @@ private:
         bool visualValid = false;
         std::uint64_t visualTick = 0;
 
-       
+
         bool itemSnapshotPending = false;
         bool checkBanana = false;
         bool awaitingBananaPosition = false;
@@ -68,7 +68,7 @@ private:
         std::int32_t announcedMinZ = 0;
         std::int32_t announcedMaxZ = 0;
 
-        
+
         Wire::MoveStatus status = Wire::MoveStatus::Idle;
 
         std::string nickname;
@@ -110,7 +110,8 @@ private:
         std::uint32_t rejectedSequence);
 
     void PublishLobby();
-    void CloseLobby(SessionId leaverId);
+    void CloseLobby(SessionId leaverId,
+        std::uint8_t reason = LobbyWire::CloseNormal);
 
     int HandleLobbyPacket(
         TransportSession& session,
@@ -123,6 +124,8 @@ private:
     void StartRoundSnapshots();
     void TryFinishRound();
     void PublishResult();
+    void PublishRematchState();
+    void TryResolveRematch();
     void SendStart(std::uint32_t tick);
     void PublishPlayers(std::uint32_t tick);
 

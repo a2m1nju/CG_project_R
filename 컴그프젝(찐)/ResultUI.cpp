@@ -1,6 +1,7 @@
-#include "ResultUI.h"
+﻿#include "ResultUI.h"
 #include "Global.h"
 #include "Renderer.h"
+#include "Logic.h"
 #include "ClientNetwork.h"
 
 #include <array>
@@ -13,7 +14,8 @@ namespace {
 
     enum class Page {
         Podium,
-        Stats
+        Stats,
+        Rematch
     };
 
     bool active = false;
@@ -27,15 +29,27 @@ namespace {
     std::uint32_t shownRound = 0;
 
     bool previewMode = false;
-    bool resultConfirmed = false;
 
     void ConfirmResult()
     {
-        if (!active || resultConfirmed) {
+        if (!active) return;
+        if (previewMode) {
+            CloseResultScreen();
             return;
         }
-
-        resultConfirmed = true;
+        if (!activeClientNetwork) return;
+        // 방이 해산되어도 결과는 확인할 때까지 보관
+        if (activeClientNetwork->GetResult().roomClosing) {
+            if (activeClientNetwork->ConfirmResult()) {
+                CloseResultScreen();
+                returnToTitle();
+            }
+        }
+        // STATS의 OK를 누른 참가자만 개인별 응답 시간 시작
+        else if (activeClientNetwork->RequestRematchOpen() ||
+            activeClientNetwork->GetLobby().rematchPromptOpen) {
+            page = Page::Rematch;
+        }
         glutPostRedisplay();
     }
 
@@ -670,8 +684,39 @@ namespace {
 
         Button(
             okButton,
-            resultConfirmed ? "CONFIRMED" : "OK"
+            "OK"
         );
+    }
+
+    // 기존 버튼과 글꼴을 재사용하여 서버 확정 투표 상태 표시
+    void Rematch()
+    {
+        if (!activeClientNetwork) return;
+        const auto& lobby = activeClientNetwork->GetLobby();
+        Text(640, 220, "PLAY AGAIN?", .65f, 400);
+        if (lobby.rematchSubmitted) {
+            Text(640, 350, "REQUEST SENT", .4f, 300);
+            Text(640, 410, "WAITING FOR OTHER PLAYERS", .3f, 420);
+        }
+        else {
+            Text(640, 350,
+                std::to_string(activeClientNetwork->GetRematchSecondsLeft()) + "s",
+                .4f, 140);
+            Button(backButton, "Y : YES");
+            Button(okButton, "N : NO");
+        }
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            // 순위 정렬 후에도 플레이어 번호로 서버 확정 투표 연결
+            const auto& received = activeClientNetwork->GetResult().entries;
+            const auto member = std::find_if(received.begin(), received.end(),
+                [&](const Entry& entry) { return entry.playerId == entries[i].playerId; });
+            const auto value = member == received.end() ? RematchVote::UNSET :
+                lobby.rematchVotes[static_cast<std::size_t>(member - received.begin())];
+            const char* vote = value == RematchVote::AGREE ? "YES" :
+                value == RematchVote::DISAGREE ? "NO" : "WAIT";
+            Text(640, 480 + static_cast<float>(i) * 40,
+                std::to_string(entries[i].slot + 1) + "P : " + vote, .3f, 250);
+        }
     }
 
 } // namespace
@@ -715,7 +760,6 @@ void OpenResultScreen(const ResultData& data, std::uint32_t selfId)
     myPlayerId = selfId;
 
     previewMode = false;
-    resultConfirmed = false;
 
     page = Page::Podium;
     active = true;
@@ -742,7 +786,6 @@ void OpenResultPreview()
     myPlayerId = 1;
 
     previewMode = true;
-    resultConfirmed = false;
 
     page = Page::Podium;
     active = true;
@@ -753,7 +796,6 @@ void OpenResultPreview()
 void CloseResultScreen()
 {
     active = false;
-    resultConfirmed = false;
     previewMode = false;
 
     shownRound = 0;
@@ -827,26 +869,37 @@ void DrawResultScreen()
 
     Begin2D();
 
-    if (page == Page::Podium) {
+    if (!previewMode && activeClientNetwork &&
+        activeClientNetwork->GetResult().roomClosing && page == Page::Rematch) {
+        page = Page::Stats;
+    }
+    if (page == Page::Rematch) {
+        Rematch();
+    }
+    else if (page == Page::Podium) {
         Podium();
     }
     else {
         Stats();
+        if (!previewMode && activeClientNetwork &&
+            activeClientNetwork->GetResult().roomClosing) {
+            Text(640, 610, activeClientNetwork->GetLobby().message, .22f, 800);
+        }
     }
 
-    if (resultConfirmed) {
-        Text(
-            1100,
-            75,
-            "CONFIRMED",
-            .30f,
-            170
-        );
-    }
+
 }
 
 void HandleResultKey(unsigned char key)
 {
+    if (page == Page::Rematch) {
+        if (activeClientNetwork) {
+            if (key == 'y' || key == 'Y') activeClientNetwork->RequestRematch(true);
+            else if (key == 'n' || key == 'N') activeClientNetwork->RequestRematch(false);
+        }
+        if (key == 'q' || key == 'Q') glutLeaveMainLoop();
+        return;
+    }
     if (key == 27 && previewMode) {
         // ESC는 오프라인 미리보기만 종료.
         CloseResultScreen();
@@ -881,7 +934,13 @@ void HandleResultMouse(int button, int state, int x, int y)
     const float ux = (x - v.x) * W / v.w;
     const float uy = (y - top) * H / v.h;
 
-    if (page == Page::Podium) {
+    if (page == Page::Rematch) {
+        if (activeClientNetwork) {
+            if (Contains(backButton, ux, uy)) activeClientNetwork->RequestRematch(true);
+            else if (Contains(okButton, ux, uy)) activeClientNetwork->RequestRematch(false);
+        }
+    }
+    else if (page == Page::Podium) {
         if (Contains(nextButton, ux, uy)) {
             page = Page::Stats;
         }

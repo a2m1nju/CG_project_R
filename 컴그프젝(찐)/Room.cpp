@@ -1,10 +1,10 @@
-#include "Room.h"
+﻿#include "Room.h"
 #include <cmath>
 #include <limits>
 
 JoinResult MatchCoordinator::Enqueue(SessionId id) { // 서버가 참가자의 JOIN 요청을 처리할 때 호출
 	JoinResult result {};
-	
+
 	if (room.phase != ServicePhase::MATCHING) { // 매칭단계인지 확인
 		result.code = 1;
 		return result;
@@ -171,7 +171,7 @@ bool RoundController::BeginRound(bool rematch) { // 첫경기인지 재경기인
 		if (room.phase != ServicePhase::READY_LOBBY) {
 			return false;
 		}
-		
+
 		const bool allReady = std::all_of( // 첫 경기는 전원 준비 필요
 			room.ready.begin(), room.ready.end(),
 			[](bool value) { return value; });
@@ -190,6 +190,8 @@ void RoundController::PrepareRound()
 	room.ready.fill(false);
 	room.loaded.fill(false);
 	room.rematchVotes.fill(RematchVote::UNSET);
+	room.rematchOpened.fill(false);
+	room.rematchOpenedTick.fill(0);
 
 	room.roundStartTick = 0;
 	room.recordTick = 0;

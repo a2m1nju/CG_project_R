@@ -1,3 +1,4 @@
+ï»¿#include "ResultUI.h"
 #include "ClientNetwork.h"
 #include "Common.h"
 #include "Global.h"
@@ -5,7 +6,7 @@
 #include "Renderer.h"
 #include "Logic.h"
 #include "Input.h"
-#include "ResultUI.h"
+#include "GameViewport.h"
 
 #pragma comment(lib, "opengl32.lib")
 #pragma comment(lib, "glew32.lib")
@@ -16,7 +17,10 @@
 
 void Reshape(int w, int h)
 {
-    glViewport(0, 0, w, h);
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+    glutPostRedisplay();
 }
 
 bool InitializeClient(int& argc, char** argv)
@@ -27,7 +31,7 @@ bool InitializeClient(int& argc, char** argv)
     glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGBA | GLUT_DEPTH);
     glutInitWindowPosition(100, 100);
     glutInitWindowSize(1280, 960);
-    glutCreateWindow("±æ°Ç³Ê Ä£±¸µé ¸ğÀÛ");
+    glutCreateWindow("ê¸¸ê±´ë„ˆ ì¹œêµ¬ë“¤ ëª¨ì‘");
 
     glewExperimental = GL_TRUE;
     if (glewInit() != GLEW_OK)
@@ -63,56 +67,42 @@ namespace {
         if (activeClientNetwork->PollDisconnected()) {
             std::cout << "Server disconnected.\n";
         }
-
         const auto& lobby = activeClientNetwork->GetLobby();
-
         ClientScreen nextScreen = ClientScreen::Title;
-
         switch (lobby.stage) {
         case LobbyStage::Joining:
-        case LobbyStage::Matching: nextScreen = ClientScreen::Matching;
+        case LobbyStage::Matching:
+            nextScreen = ClientScreen::Matching;
             break;
-
         case LobbyStage::Loading:
-        case LobbyStage::Ready: nextScreen = ClientScreen::Lobby;
+        case LobbyStage::Ready:
+            nextScreen = ClientScreen::Lobby;
             break;
-
-        case LobbyStage::Playing: nextScreen = ClientScreen::Playing;
+        case LobbyStage::Playing:
+            nextScreen = ClientScreen::Playing;
             break;
-
         case LobbyStage::Result:
-            OpenResultScreen(
-                activeClientNetwork->GetResult(),
-                activeClientNetwork->GetMyPlayerId()
-            );
-
+            OpenResultScreen(activeClientNetwork->GetResult(),
+                activeClientNetwork->GetMyPlayerId());
             nextScreen = ClientScreen::Result;
             break;
-
         default:
             nextScreen = ClientScreen::Title;
             break;
         }
-
-        // »õ ·Îµù¡¤¹æ Á¾·á¡¤¿¬°á Á¾·á µî¿¡¼­´Â °á°ú UI Á¤¸®.
         if (lobby.stage != LobbyStage::Result) {
-            CloseResultScreen();
+            CloseResultScreen(); // ìƒˆ ë¼ìš´ë“œ ë¡œë”© ë˜ëŠ” íƒ€ì´í‹€ ë³µê·€ ì‹œ ì¢…ë£Œ
         }
-
         if (nextScreen == ClientScreen::Title &&
             clientScreen != ClientScreen::Title)
         {
-            introState = 2;
-            logoX = logoTargetX;
+            returnToTitle();
         }
-
         if (nextScreen != ClientScreen::Title) {
             introState = 0;
         }
-
         clientScreen = nextScreen;
         glutPostRedisplay();
-        // °á°ú È­¸é¿¡¼­µµ ³×Æ®¿öÅ© È®ÀÎÀº °è¼Ó À¯Áö.
         glutTimerFunc(16, PollServerConnection, value);
     }
 }
@@ -134,7 +124,7 @@ int main(int argc, char** argv)
         std::cout << "Connected to " << argv[1] << ":9000\n";
     }
 
-    // GLUT¿¡´Â ½ÇÇà ÆÄÀÏ¸í¸¸ Àü´Ş
+    // GLUTì—ëŠ” ì‹¤í–‰ íŒŒì¼ëª…ë§Œ ì „ë‹¬
     int glutArgc = 1;
     char* glutArgv[] = {argv[0], nullptr};
 
@@ -142,7 +132,7 @@ int main(int argc, char** argv)
         return EXIT_FAILURE;
     }
 
-    // Ã¢À» ´İÀ¸¸é main()À¸·Î µ¹¾Æ¿Í ¿¬°á Á¤¸®
+    // ì°½ì„ ë‹«ìœ¼ë©´ main()ìœ¼ë¡œ ëŒì•„ì™€ ì—°ê²° ì •ë¦¬
     glutSetOption(GLUT_ACTION_ON_WINDOW_CLOSE, GLUT_ACTION_GLUTMAINLOOP_RETURNS);
 
     glutDisplayFunc(drawScene);

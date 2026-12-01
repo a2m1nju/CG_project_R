@@ -1,4 +1,5 @@
-#include "ClientNetwork.h"
+ï»¿#include "ClientNetwork.h"
+#include "GameViewport.h"
 #include "Input.h"
 #include "Global.h"
 #include "Logic.h"
@@ -20,16 +21,16 @@ void specialKeyboard(int key, int x, int y)
 		return;
 	}
 
-	//  ÀÎÆ®·Î »óÅÂ Ã³¸®
+	//  ì¸íŠ¸ë¡œ ìƒíƒœ ì²˜ë¦¬
 	if (introState != 0) {
 		if (introState == 2) {
 			introState = 3;
 		}
-		return; 
+		return;
 	}
 
 #ifdef _DEBUG
-	// ½ÇÁ¦·Î ´©¸¥ ¹æÇâÅ°¸¦ MOVE ¹æÇâ °ªÀ¸·Î º¯È¯
+	// ì‹¤ì œë¡œ ëˆ„ë¥¸ ë°©í–¥í‚¤ë¥¼ MOVE ë°©í–¥ ê°’ìœ¼ë¡œ ë³€í™˜
 	Direction physicalDirection;
 
 	switch (key) {
@@ -47,7 +48,7 @@ void specialKeyboard(int key, int x, int y)
 	if (isMoving || isGameOver) return;
 	if (activeClientNetwork && (!activeClientNetwork->Ready() || activeClientNetwork->MovePending())) return;
 
-	// ±Û¸®Ä¡ ¸ğµåÀÏ ¶§ Å° ÀÔ·Â µÚÁı±â
+	// ê¸€ë¦¬ì¹˜ ëª¨ë“œì¼ ë•Œ í‚¤ ì…ë ¥ ë’¤ì§‘ê¸°
 	const auto* effects = localItems.GetPlayerEffects(1);
 	if (!activeClientNetwork && effects && effects->reverseControlsRemainingMs > 0) {
 		switch (key) {
@@ -155,6 +156,12 @@ void keyboard(unsigned char key, int x, int y)
 		HandleResultKey(key);
 		return;
 	}
+    if (clientScreen == ClientScreen::Lobby && (key == 'r' || key == 'R')) {
+        if (activeClientNetwork) {
+            activeClientNetwork->RequestReady(!activeClientNetwork->IsMyLobbyReady());
+        }
+        return;
+    }
 	if (clientScreen != ClientScreen::Playing) {
 		if (key == 'q' || key == 'Q') {
 			glutLeaveMainLoop();
@@ -182,13 +189,13 @@ void keyboard(unsigned char key, int x, int y)
 	}
 
 	if (isGameOver) {
-		// ±âÁ¸ ¿ÀÇÁ¶óÀÎ °ÔÀÓÀÇ Àç½ÃÀÛ µ¿ÀÛ
+		// ê¸°ì¡´ ì˜¤í”„ë¼ì¸ ê²Œì„ì˜ ì¬ì‹œì‘ ë™ì‘
 		if (!activeClientNetwork) {
 			resetGame();
 		}
 		return;
 	}
-	// »ıÁ¸ Áß¿¡´Â TabÀ¸·Î °ÔÀÓ Á¶ÀÛÀ» ÇÏÁö ¾ÊÀ½
+	// ìƒì¡´ ì¤‘ì—ëŠ” Tabìœ¼ë¡œ ê²Œì„ ì¡°ì‘ì„ í•˜ì§€ ì•ŠìŒ
 	if (key == '\t') {
 		return;
 	}
@@ -197,12 +204,12 @@ void keyboard(unsigned char key, int x, int y)
 		printf("God Mode: %s\n", isGodMode ? "ON" : "OFF");
 	}
 
-	// ÀÎÆ®·Î »óÅÂ Ã³¸®
+	// ì¸íŠ¸ë¡œ ìƒíƒœ ì²˜ë¦¬
 	if (introState != 0) {
 		if (introState == 2) {
 			introState = 3;
 		}
-		return; 
+		return;
 	}
 
 	if (key == 'z' || key == 'Z') {
@@ -295,8 +302,13 @@ void mouse(int button, int state, int x, int y)
 	if (width <= 0 || height <= 0) {
 		return;
 	}
-	const float uiX = x * 1280.0f / width;
-	const float uiY = y * 960.0f / height;
+	const GameViewport viewport = FitGameViewport(width, height);
+    if (viewport.width <= 0 || viewport.height <= 0) return;
+    const int top = height - viewport.y - viewport.height;
+    if (x < viewport.x || x >= viewport.x + viewport.width ||
+        y < top || y >= top + viewport.height) return;
+    const float uiX = (x - viewport.x) * 1280.0f / viewport.width;
+    const float uiY = (y - top) * 960.0f / viewport.height;
 
 	const auto inside = [&](float left, float top, float w, float h)
 		{
@@ -330,12 +342,12 @@ void mouse(int button, int state, int x, int y)
 		return;
 	}
 	if (clientScreen == ClientScreen::Lobby) {
-		// ÁØºñ / ÁØºñ Ãë¼Ò
+		// ì¤€ë¹„ / ì¤€ë¹„ ì·¨ì†Œ
 		if (inside(460, 780, 360, 90)) {
 			activeClientNetwork->RequestReady(
 				!activeClientNetwork->IsMyLobbyReady());
 		}
-		// ³ª°¡±â
+		// ë‚˜ê°€ê¸°
 		else if (inside(1000, 820, 200, 70)) {
 			activeClientNetwork->RequestLeave();
 		}

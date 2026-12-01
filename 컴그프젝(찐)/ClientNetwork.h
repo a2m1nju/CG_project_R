@@ -2,6 +2,7 @@
 
 #include <winsock2.h>
 #include "Protocol.h"
+#include "Room.h" //기존 ResultData 재사용
 
 #include <vector>
 #include <chrono>
@@ -9,7 +10,6 @@
 #include <set>
 #include <map>
 #include <string>
-#include "ResultTypes.h"
 
 enum class LobbyStage {
     Title,
@@ -33,12 +33,17 @@ struct LobbyView {
     bool joined = false;
     bool readyPending = false;
     bool leaving = false;
+    bool rematchPromptOpen = false;
+    bool rematchSubmitted = false;
 
     std::uint16_t position = 0;
     std::uint16_t count = 0;
     std::uint32_t epoch = 0;
 
     std::vector<LobbyMemberView> members;
+
+    // result.entries와 같은 순서로 보관하는 서버 확정 투표 상태
+    std::array<RematchVote, 3> rematchVotes{};
     std::string message;
 };
 
@@ -173,8 +178,17 @@ public:
         return lobby;
     }
 
+    const ResultData& GetResult() const
+    {
+        return result;
+    }
+
     bool RequestJoin(const std::string& nickname);
     bool RequestReady(bool ready);
+    bool RequestRematch(bool agree);
+    bool RequestRematchOpen();
+    int GetRematchSecondsLeft() const;
+    bool ConfirmResult();
     bool RequestLeave();
 
     bool IsMyLobbyReady() const
@@ -201,14 +215,17 @@ public:
     bool RequestSwitch(std::uint8_t slot);
     bool RequestUse();
     bool RequestSpawn(std::uint8_t itemKind);
-    const ResultData& GetResult() const
-    {
-        return result;
-    }
 
 private:
+    bool CanRematch() const;
+    void ResetLobby(const char* message);
+    std::chrono::steady_clock::time_point rematchDeadline{};
+
     bool Queue(const std::uint8_t* p, std::size_t size);
     bool Flush();
+
+    std::string serverAddress;
+    std::uint16_t serverPort = 0;
 
     SOCKET serverSocket = INVALID_SOCKET;
     bool winsockInitialized = false;
@@ -222,6 +239,7 @@ private:
     std::uint32_t myPlayerId = 0;
 
     std::chrono::steady_clock::time_point lastState{}, pendingSince{};
+
     std::chrono::steady_clock::time_point lastVisualSent{};
 
     bool pollingStarted = false;
@@ -229,11 +247,19 @@ private:
     float moveX = 0, moveZ = 0;
 
     LobbyView lobby;
-
     ResultData result{};
 
-    int HandleResultPacket(const std::uint8_t* packet, std::size_t size);
-    int HandleLobbyPacket(const std::uint8_t* packet, std::size_t size);
+    int HandleResultPacket(
+        const std::uint8_t* packet,
+        std::size_t size);
+
+    int HandleRematchStatePacket(
+        const std::uint8_t* packet,
+        std::size_t size);
+
+    int HandleLobbyPacket(
+        const std::uint8_t* packet,
+        std::size_t size);
 
     std::uint32_t worldGeneration = 0;
     std::int32_t initialMinZ = 0, initialMaxZ = -1;
@@ -272,4 +298,3 @@ private:
 };
 
 extern ClientNetwork* activeClientNetwork;
-

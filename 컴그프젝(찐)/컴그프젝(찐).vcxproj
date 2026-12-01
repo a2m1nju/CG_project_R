@@ -188,6 +188,7 @@ glew32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     <ClInclude Include="stb_image.h" />
     <ClInclude Include="stb_truetype.h" />
     <ClInclude Include="Texture.h" />
+    <ClInclude Include="GameViewport.h" />
     <ClInclude Include="WorldMotion.h" />
     <ClInclude Include="WorldState.h" />
   </ItemGroup>

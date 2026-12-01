@@ -113,6 +113,9 @@
     <ClInclude Include="ItemSystem.h">
       <Filter>소스 파일\헤더 파일</Filter>
     </ClInclude>
+    <ClInclude Include="GameViewport.h">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
     <ClInclude Include="WorldMotion.h">
       <Filter>소스 파일\헤더 파일</Filter>
     </ClInclude>

@@ -1,4 +1,4 @@
-#include "ClientNetwork.h"
+﻿#include "ClientNetwork.h"
 #include <ws2tcpip.h>
 #include <iostream>
 #include <cmath>
@@ -29,6 +29,10 @@ bool ClientNetwork::Connect(const char* serverIp, std::uint16_t port) {
         Disconnect();
         return false;
     }
+
+    //연결 종료 후에도 사용자가 GAME START로 같은 서버에 재접속 가능
+    serverAddress = serverIp;
+    serverPort = port;
 
     serverSocket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (serverSocket == INVALID_SOCKET) {
@@ -74,12 +78,17 @@ bool ClientNetwork::Queue(const std::uint8_t* p, std::size_t size) {
 }
 bool ClientNetwork::RequestJoin(const std::string& nickname)
 {
-    if (!IsConnected()) {
-        lobby.message = "NOT CONNECTED TO SERVER";
-        return false;
-    }
     if (lobby.stage != LobbyStage::Title) {
         return false;
+    }
+    if (!IsConnected()) {
+        //재경기 실패로 연결까지 끊겼다면 기존 주소로 접속 후 JOIN
+        const auto address = serverAddress;
+        const auto port = serverPort;
+        if (address.empty() || port == 0 || !Connect(address.c_str(), port)) {
+            lobby.message = "CONNECTION FAILED - PRESS GAME START TO RETRY";
+            return false;
+        }
     }
     if (nickname.empty() || nickname.size() > 24) {
         return false;
@@ -119,6 +128,86 @@ bool ClientNetwork::RequestReady(bool ready)
     lobby.readyPending = true;
     return Queue(packet.data(), packet.size());
 }
+bool ClientNetwork::CanRematch() const
+{
+    return IsConnected() && lobby.stage == LobbyStage::Result &&
+        lobby.joined && !lobby.leaving && roundId != 0 &&
+        result.roundId == roundId && result.rematchAllowed && !result.roomClosing;
+}
+
+bool ClientNetwork::RequestRematchOpen()
+{
+    if (!CanRematch() || lobby.rematchPromptOpen) {
+        return false;
+    }
+    std::array<std::uint8_t, Wire::HeaderSize> packet{};
+    Wire::Header(packet.data(), packet.size(), Wire::RematchOpen, ++sequence, roundId);
+    if (!Queue(packet.data(), packet.size())) {
+        return false;
+    }
+    lobby.rematchPromptOpen = true;
+    lobby.rematchSubmitted = false;
+    // 화면 표시용이며 실제 제한 시간은 서버에서 검사
+    rematchDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    std::cout << "[REMATCH OPEN REQUEST] round=" << roundId << '\n';
+    return true;
+}
+
+int ClientNetwork::GetRematchSecondsLeft() const
+{
+    if (!lobby.rematchPromptOpen || lobby.rematchSubmitted) {
+        return 0;
+    }
+    const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+        rematchDeadline - std::chrono::steady_clock::now()).count();
+    return remaining <= 0 ? 0 : static_cast<int>((remaining + 999) / 1000);
+}
+
+bool ClientNetwork::RequestRematch(bool agree)
+{
+    if (!CanRematch() || !lobby.rematchPromptOpen || lobby.rematchSubmitted) {
+        return false;
+    }
+    std::array<std::uint8_t, Wire::RematchSize> packet{};
+    Wire::Header(packet.data(), packet.size(), Wire::Rematch, ++sequence, roundId);
+    packet[12] = agree ? 1 : 0;
+    if (!Queue(packet.data(), packet.size())) {
+        return false;
+    }
+    lobby.rematchSubmitted = true; //확정 값은 서버 통지로만 갱신
+    std::cout << "[REMATCH REQUEST] round=" << roundId << " agree=" << agree << '\n';
+    return true;
+}
+
+void ClientNetwork::ResetLobby(const char* message)
+{
+    const bool keepResult = lobby.stage == LobbyStage::Result && result.roundId != 0;
+    ClearWorld();
+    lobby = LobbyView{};
+    lobby.message = message;
+    if (keepResult) {
+        result.rematchAllowed = false;
+        result.roomClosing = true;
+        lobby.stage = LobbyStage::Result; //RESULT·STATS를 확인할 때까지 보존
+    }
+    else {
+        result = ResultData{};
+    }
+}
+
+bool ClientNetwork::ConfirmResult()
+{
+    if (lobby.stage != LobbyStage::Result || !result.roomClosing || lobby.joined) {
+        return false;
+    }
+    result = ResultData{};
+    lobby = LobbyView{};
+    if (!IsConnected()) {
+        myPlayerId = 0;
+    }
+    return true;
+}
+
 bool ClientNetwork::RequestLeave()
 {
     if (!IsConnected() ||
@@ -230,6 +319,9 @@ int ClientNetwork::HandleResultPacket(
     }
 
     result = received;
+    lobby.rematchVotes.fill(RematchVote::UNSET);
+    lobby.rematchPromptOpen = false;
+    lobby.rematchSubmitted = false;
 
     lobby.stage = LobbyStage::Result;
     lobby.message = "RESULT";
@@ -256,6 +348,86 @@ int ClientNetwork::HandleResultPacket(
 
     return 1;
 }
+
+int ClientNetwork::HandleRematchStatePacket(
+    const std::uint8_t* p, std::size_t size)
+{
+    if (p[3] != Wire::RematchState) {
+        return 0; //다른 메시지는 기존 수신 함수에서 처리
+    }
+
+    if (size != Wire::RematchStateSize || p[12] != 3) {
+        return -1; //FIX의 투표 상태 패킷 형식 검사
+    }
+
+    const auto receivedRound = Wire::ReadRoundId(p);
+
+    if (!lobby.joined ||
+        lobby.leaving ||
+        lobby.stage != LobbyStage::Result ||
+        receivedRound == 0 ||
+        receivedRound != roundId ||
+        receivedRound != result.roundId ||
+        !result.rematchAllowed ||
+        result.roomClosing)
+    {
+        return 1; //이전 경기 또는 현재 적용할 수 없는 투표 상태 무시
+    }
+
+    std::array<RematchVote, 3> received{};
+    std::array<bool, 3> seen{};
+
+    for (std::size_t i = 0; i < received.size(); ++i) {
+        const auto* data =
+            p + 13 + i * Wire::RematchVoteSize;
+
+        const auto playerId = Wire::Read32(data);
+        const auto value = data[4];
+
+        if (playerId == 0 ||
+            value > static_cast<std::uint8_t>(
+                RematchVote::DISAGREE))
+        {
+            return -1;
+        }
+
+        const auto it = std::find_if(
+            result.entries.begin(),
+            result.entries.end(),
+            [playerId](const ResultEntry& entry) {
+                return entry.playerId == playerId;
+            });
+
+        if (it == result.entries.end()) {
+            return -1; //현재 경기 결과에 없는 참가자 거절
+        }
+
+        const auto index = static_cast<std::size_t>(
+            it - result.entries.begin());
+
+        if (seen[index]) {
+            return -1; //같은 참가자의 중복 투표 항목 거절
+        }
+
+        seen[index] = true;
+        received[index] = static_cast<RematchVote>(value);
+    }
+
+    // 전체 항목 검사 후 결과 참가자 순서에 맞춰 한 번에 적용
+    lobby.rematchVotes = received;
+
+    std::cout << "[REMATCH STATE] round="
+        << receivedRound << '\n';
+
+    for (std::size_t i = 0; i < received.size(); ++i) {
+        std::cout << " player=" << result.entries[i].playerId
+            << " vote=" << static_cast<unsigned>(received[i])
+            << '\n';
+    }
+
+    return 1;
+}
+
 int ClientNetwork::HandleLobbyPacket(
     const std::uint8_t* packet,
     std::size_t size)
@@ -398,10 +570,8 @@ int ClientNetwork::HandleLobbyPacket(
         if (size != 13) {
             return -1;
         }
-        ClearWorld();
-        result = ResultData{};
-        lobby = LobbyView{};
-        lobby.message = "ROOM CLOSED. JOIN AGAIN TO PARTICIPATE.";
+        ResetLobby(packet[12] == LobbyWire::CloseTimeout
+            ? "REMATCH RESPONSE TIMED OUT" : "ROOM CLOSED");
 
         return 1;
     }
@@ -439,15 +609,18 @@ bool ClientNetwork::PollDisconnected() {
     if (!IsConnected()) return false;
     const auto now = std::chrono::steady_clock::now();
     if (!pollingStarted) { lastState = now; pollingStarted = true; }
-    if (now - lastState > std::chrono::seconds(5) ||
-        (pendingInput && now - pendingSince > std::chrono::seconds(5))) {
-        std::cerr << "Server movement response timed out.\n";
-        Disconnect(); return true;
-    }
+    const auto timedOut = [&]() {
+        if (now - lastState <= std::chrono::seconds(5) &&
+            (!pendingInput || now - pendingSince <= std::chrono::seconds(5)))
+            return false;
+        std::cerr << "Server response timed out.\n";
+        Disconnect();
+        return true;
+    };
     if (!Flush()) return true;
     std::uint8_t buffer[4096];
     const int n = recv(serverSocket, reinterpret_cast<char*>(buffer), sizeof(buffer), 0);
-    if (n == SOCKET_ERROR && WSAGetLastError() == WSAEWOULDBLOCK) return false;
+    if (n == SOCKET_ERROR && WSAGetLastError() == WSAEWOULDBLOCK) return timedOut();
     if (n <= 0 || receiveBuffer.size() + n > 16384) { Disconnect(); return true; }
     receiveBuffer.insert(receiveBuffer.end(), buffer, buffer + n);
     std::size_t offset = 0;
@@ -457,12 +630,14 @@ bool ClientNetwork::PollDisconnected() {
         if (size < Wire::HeaderSize || size > 1024) { Disconnect(); return true; }
         if (receiveBuffer.size() - offset < size) break;
         if (p[2] != 1) { Disconnect(); return true; }
-        const int resultStatus = HandleResultPacket(p, size);
+        const int rematchStatus =
+            HandleRematchStatePacket(p, size);
 
-        const int itemResult =
-            resultStatus != 0
-            ? resultStatus
-            : HandleItemPacket(p, size);
+        const int resultStatus = rematchStatus != 0
+            ? rematchStatus : HandleResultPacket(p, size);
+
+        const int itemResult = resultStatus != 0
+            ? resultStatus : HandleItemPacket(p, size);
 
         const int worldResult = itemResult != 0
             ? itemResult : HandleWorldPacket(p, size);
@@ -538,7 +713,7 @@ bool ClientNetwork::PollDisconnected() {
         offset += size;
     }
     receiveBuffer.erase(receiveBuffer.begin(), receiveBuffer.begin() + offset);
-    return false;
+    return timedOut();
 }
 void ClientNetwork::SyncVisual(float x, float y, float z)
 {
@@ -582,31 +757,17 @@ bool ClientNetwork::TakeMove(float& x, float& z) {
     if (!moveReady) return false;
     x = moveX; z = moveZ; moveReady = false; return true;
 }
-
 void ClientNetwork::ResetRound()
 {
-//    if (!Ready() || resetRequested) {
-//        return;
-//    }
-//    std::array<std::uint8_t, Wire::HeaderSize> packet{};
-//    Wire::Header(
-//        packet.data(),
-//        packet.size(),
-//        Wire::Reset,
-//        ++sequence,
-//        roundId);
-//
-//    resetRequested = Queue(packet.data(), packet.size());
+    // Online rounds restart only through the rematch vote.
 }
 
 void ClientNetwork::Disconnect() {
-
-    ClearWorld();
-    result = ResultData{};
-    lobby = LobbyView{};
-    lobby.message = "SERVER DISCONNECTED";
-    myPlayerId = 0;
-    receiveBuffer.clear(); 
+    ResetLobby("SERVER DISCONNECTED");
+    if (lobby.stage != LobbyStage::Result) {
+        myPlayerId = 0; //결과 보존 중에는 본인 표시 유지
+    }
+    receiveBuffer.clear();
     sendBuffer.clear();
     sequence = inputSeq = pendingInput = roundId = 0; pollingStarted = moveReady = false;
     if (serverSocket != INVALID_SOCKET) {

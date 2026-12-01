@@ -1,7 +1,8 @@
-#include "Renderer.h"
+ï»¿#include "Renderer.h"
 #include "Global.h"
-#include "Logic.h" 
+#include "Logic.h"
 #include "ClientNetwork.h"
+#include "GameViewport.h"
 #include "ResultUI.h"
 
 #define STB_TRUETYPE_IMPLEMENTATION
@@ -24,73 +25,73 @@ void drawChicken(GLuint shader, glm::mat4 baseModel) {
 	glm::vec3 orange(1.0, 0.270588f, 0.0f);
 	glm::vec3 black(0.1f, 0.1f, 0.1f);
 
-	// 1. ¸öÅë 
+	// 1. ëª¸í†µ
 	drawPart(shader, baseModel, glm::vec3(0.0f, -0.1f, 0.0f), glm::vec3(0.6f, 0.6f, 0.6f), white);
 
-	// 2. º­½½ 
+	// 2. ë²¼ìŠ¬
 	drawPart(shader, baseModel, glm::vec3(0.0f, 0.25f, 0.1f), glm::vec3(0.15f, 0.15f, 0.2f), red);
 
-    // 3. ºÎ¸®
+    // 3. ë¶€ë¦¬
 	drawPart(shader, baseModel, glm::vec3(0.0f, 0.0f, -0.35f), glm::vec3(0.15f, 0.15f, 0.15f), orange);
 
-	// 4. ¿ÍÆ² 
+	// 4. ì™€í‹€
 	drawPart(shader, baseModel, glm::vec3(0.0f, -0.15f, -0.35f), glm::vec3(0.1f, 0.12f, 0.1f), red);
 
-	// 5. ´«
+	// 5. ëˆˆ
 	drawPart(shader, baseModel, glm::vec3(0.31f, 0.0f, -0.2f), glm::vec3(0.05f, 0.05f, 0.05f), black);
 	drawPart(shader, baseModel, glm::vec3(-0.31f, 0.0f, -0.2f), glm::vec3(0.05f, 0.05f, 0.05f), black);
 
-	// 6. ³¯°³ 
+	// 6. ë‚ ê°œ
 	drawPart(shader, baseModel, glm::vec3(0.32f, -0.2f, 0.05f), glm::vec3(0.1f, 0.3f, 0.4f), white);
 	drawPart(shader, baseModel, glm::vec3(-0.32f, -0.2f, 0.05f), glm::vec3(0.1f, 0.3f, 0.4f), white);
 
-	// 8. ´Ù¸® 
+	// 8. ë‹¤ë¦¬
 	drawPart(shader, baseModel, glm::vec3(0.2f, -0.25f, 0.0f), glm::vec3(0.1f, 0.5f, 0.1f), orange);
 	drawPart(shader, baseModel, glm::vec3(-0.2f, -0.25f, 0.0f), glm::vec3(0.1f, 0.5f, 0.1f), orange);
 
-	// 9. ¹ß 
+	// 9. ë°œ
 	drawPart(shader, baseModel, glm::vec3(0.2f, -0.49f, -0.3f), glm::vec3(0.15f, 0.02f, 0.25f), orange);
 	drawPart(shader, baseModel, glm::vec3(-0.2f, -0.49f, -0.3f), glm::vec3(0.15f, 0.02f, 0.25f), orange);
 
-	// 9. ²¿¸® 
+	// 9. ê¼¬ë¦¬
 	drawPart(shader, baseModel, glm::vec3(0.0f, -0.1f, 0.35f), glm::vec3(0.3f, 0.3f, 0.1f), white);
 }
 
 void drawShieldModel(GLuint shader, glm::mat4 baseModel) {
-	// 1. ¹æÆĞ Å×µÎ¸®/ÆÇ (Àº»ö/È¸»ö)
+	// 1. ë°©íŒ¨ í…Œë‘ë¦¬/íŒ (ì€ìƒ‰/íšŒìƒ‰)
 	drawPart(shader, baseModel, glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.6f, 0.7f, 0.1f), glm::vec3(0.7f, 0.7f, 0.8f));
 
-	// 2. ¹æÆĞ ³»ºÎ (ÆÄ¶õ»ö)
+	// 2. ë°©íŒ¨ ë‚´ë¶€ (íŒŒë€ìƒ‰)
 	drawPart(shader, baseModel, glm::vec3(0.0f, 0.0f, 0.06f), glm::vec3(0.45f, 0.55f, 0.1f), glm::vec3(0.0f, 0.0f, 1.0f));
 
-	// 3. ½ÊÀÚ°¡ ¹®¾ç (Èò»ö)
-	// ¼¼·Î ÁÙ
+	// 3. ì‹­ìê°€ ë¬¸ì–‘ (í°ìƒ‰)
+	// ì„¸ë¡œ ì¤„
 	drawPart(shader, baseModel, glm::vec3(0.0f, 0.0f, 0.12f), glm::vec3(0.15f, 0.45f, 0.05f), glm::vec3(1.0f, 1.0f, 1.0f));
-	// °¡·Î ÁÙ
+	// ê°€ë¡œ ì¤„
 	drawPart(shader, baseModel, glm::vec3(0.0f, 0.05f, 0.12f), glm::vec3(0.35f, 0.15f, 0.05f), glm::vec3(1.0f, 1.0f, 1.0f));
 
-	// 4. ¼ÕÀâÀÌ (µÚÂÊ)
+	// 4. ì†ì¡ì´ (ë’¤ìª½)
 	drawPart(shader, baseModel, glm::vec3(0.0f, 0.0f, -0.1f), glm::vec3(0.2f, 0.2f, 0.1f), glm::vec3(0.4f, 0.2f, 0.0f));
 }
 
-//  ÀÚ¼® ±×¸®±â 
-//  ¹°¾à ±×¸®±â 
-//  ½Ã°è ±×¸®±â
-// ³ª¹«	±×¸®±â
+//  ìì„ ê·¸ë¦¬ê¸°
+//  ë¬¼ì•½ ê·¸ë¦¬ê¸°
+//  ì‹œê³„ ê·¸ë¦¬ê¸°
+// ë‚˜ë¬´	ê·¸ë¦¬ê¸°
 void drawTree(int x, int z, GLuint shader) {
 
 	const SeasonColors& colors = seasonThemes[getSeasonByZ(z)];
 	glm::mat4 model;
 	//glm::mat4 MVP;
 
-	// 1. ³ª¹« ±âµÕ
+	// 1. ë‚˜ë¬´ ê¸°ë‘¥
 	for (int i = 0; i < 1; ++i) {
 		model = glm::mat4(1.0f);
 		model = glm::translate(model, glm::vec3((float)x, 0.5f + (float)i, (float)z));
-		model = glm::scale(model, glm::vec3(0.4f, 1.0f, 0.4f)); 
+		model = glm::scale(model, glm::vec3(0.4f, 1.0f, 0.4f));
 
 		//glUniformMatrix4fv(transLoc, 1, GL_FALSE, glm::value_ptr(model));
-		glUniformMatrix4fv(glGetUniformLocation(shader, "model"), 1, GL_FALSE, glm::value_ptr(model)); 
+		glUniformMatrix4fv(glGetUniformLocation(shader, "model"), 1, GL_FALSE, glm::value_ptr(model));
 
 		if (shader == shaderProgramID) {
 			glVertexAttrib3f(1, colors.treeTrunk.r, colors.treeTrunk.g, colors.treeTrunk.b);
@@ -98,10 +99,10 @@ void drawTree(int x, int z, GLuint shader) {
 		glDrawArrays(GL_TRIANGLES, 0, 36);
 	}
 
-	// 2. ³ª¹µÀÙ À§·Î ¹İµíÇÏ°Ô ½×Àº ÇüÅÂ
-	for (int yOffset = 0; yOffset < 4; ++yOffset) { 
-		for (int dx = -1; dx <= 1; ++dx) { 
-			for (int dz = -1; dz <= 1; ++dz) { 
+	// 2. ë‚˜ë­‡ì ìœ„ë¡œ ë°˜ë“¯í•˜ê²Œ ìŒ“ì€ í˜•íƒœ
+	for (int yOffset = 0; yOffset < 4; ++yOffset) {
+		for (int dx = -1; dx <= 1; ++dx) {
+			for (int dz = -1; dz <= 1; ++dz) {
 
 				model = glm::mat4(1.0f);
 
@@ -124,7 +125,7 @@ void drawTree(int x, int z, GLuint shader) {
 	}
 }
 
-// ÀÚµ¿Â÷ ±×¸®±â
+// ìë™ì°¨ ê·¸ë¦¬ê¸°
 void drawCar(const Car& car, GLuint shader) {
 	if (car.designID < 0 || car.designID >= carDesigns.size()) return;
 
@@ -152,10 +153,10 @@ void drawCar(const Car& car, GLuint shader) {
 	}
 }
 
-// Ã¶·Î ±×¸®±â
+// ì² ë¡œ ê·¸ë¦¬ê¸°
 void drawRail(int z, bool isWarning, bool isLightOn, GLuint shader) {
 
-	// Ä§¸ñ (Sleepers) 
+	// ì¹¨ëª© (Sleepers)
 	glm::vec3 woodColor = glm::vec3(0.35f, 0.2f, 0.1f);
 
 	for (float x = -50.0f; x <= 50.0f; x += 1.2f) {
@@ -168,9 +169,9 @@ void drawRail(int z, bool isWarning, bool isLightOn, GLuint shader) {
 		glDrawArrays(GL_TRIANGLES, 0, 36);
 	}
 
-	// Ã¶·Î (Rails) - Àº»ö
+	// ì² ë¡œ (Rails) - ì€ìƒ‰
 	glm::vec3 railColor = glm::vec3(0.6f, 0.6f, 0.7f);
-	float railZPositions[] = { -0.3f, 0.3f }; 
+	float railZPositions[] = { -0.3f, 0.3f };
 
 	for (float rz : railZPositions) {
 		glm::mat4 model = glm::mat4(1.0f);
@@ -182,10 +183,10 @@ void drawRail(int z, bool isWarning, bool isLightOn, GLuint shader) {
 		glDrawArrays(GL_TRIANGLES, 0, 36);
 	}
 
-	// ½ÅÈ£µî (Signal) - ¿À¸¥ÂÊ ¹èÄ¡
+	// ì‹ í˜¸ë“± (Signal) - ì˜¤ë¥¸ìª½ ë°°ì¹˜
 	float signalX = 7.0f;
 
-	// ÁÙ¹«´Ì ±âµÕ
+	// ì¤„ë¬´ëŠ¬ ê¸°ë‘¥
 	for (int i = 0; i < 5; ++i) {
 		glm::mat4 model = glm::mat4(1.0f);
 		model = glm::translate(model, glm::vec3(signalX, 0.0f + (i * 0.4f), (float)z - 0.8f));
@@ -193,13 +194,13 @@ void drawRail(int z, bool isWarning, bool isLightOn, GLuint shader) {
 
 		glUniformMatrix4fv(glGetUniformLocation(shader, "model"), 1, GL_FALSE, glm::value_ptr(model));
 		if (shader == shaderProgramID) {
-			if (i % 2 == 0) glVertexAttrib3f(1, 0.9f, 0.9f, 0.9f); // Èò»ö
-			else glVertexAttrib3f(1, 0.9f, 0.1f, 0.1f); // »¡°£»ö
+			if (i % 2 == 0) glVertexAttrib3f(1, 0.9f, 0.9f, 0.9f); // í°ìƒ‰
+			else glVertexAttrib3f(1, 0.9f, 0.1f, 0.1f); // ë¹¨ê°„ìƒ‰
 		}
 		glDrawArrays(GL_TRIANGLES, 0, 36);
 	}
 
-	// ½ÅÈ£µî ¹Ú½º (°ËÀº»ö)
+	// ì‹ í˜¸ë“± ë°•ìŠ¤ (ê²€ì€ìƒ‰)
 	{
 		glm::mat4 model = glm::mat4(1.0f);
 		model = glm::translate(model, glm::vec3(signalX, 2.0f, (float)z - 0.8f));
@@ -210,11 +211,11 @@ void drawRail(int z, bool isWarning, bool isLightOn, GLuint shader) {
 		glDrawArrays(GL_TRIANGLES, 0, 36);
 	}
 
-	// ±ôºıÀÌ´Â ºÒºû (»¡°£»ö)
+	// ê¹œë¹¡ì´ëŠ” ë¶ˆë¹› (ë¹¨ê°„ìƒ‰)
 	glm::vec3 offColor = glm::vec3(0.3f, 0.0f, 0.0f);
 	glm::vec3 onColor = glm::vec3(1.0f, 0.0f, 0.0f);
 
-	// ¿ŞÂÊ ºÒºû
+	// ì™¼ìª½ ë¶ˆë¹›
 	{
 		glm::mat4 model = glm::mat4(1.0f);
 		model = glm::translate(model, glm::vec3(signalX - 0.25f, 2.0f, (float)z - 0.65f));
@@ -227,7 +228,7 @@ void drawRail(int z, bool isWarning, bool isLightOn, GLuint shader) {
 		glDrawArrays(GL_TRIANGLES, 0, 36);
 	}
 
-	// ¿À¸¥ÂÊ ºÒºû
+	// ì˜¤ë¥¸ìª½ ë¶ˆë¹›
 	{
 		glm::mat4 model = glm::mat4(1.0f);
 		model = glm::translate(model, glm::vec3(signalX + 0.25f, 2.0f, (float)z - 0.65f));
@@ -241,29 +242,29 @@ void drawRail(int z, bool isWarning, bool isLightOn, GLuint shader) {
 	}
 }
 
-// ±âÂ÷ ±×¸®±â
+// ê¸°ì°¨ ê·¸ë¦¬ê¸°
 void drawTrain(const Train& train, GLuint shader) {
 	glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(train.x, 0.5f, train.z));
-	model = glm::scale(model, glm::vec3(15.0f, 1.8f, 0.9f)); 
+	model = glm::scale(model, glm::vec3(15.0f, 1.8f, 0.9f));
 
 	glUniformMatrix4fv(glGetUniformLocation(shader, "model"), 1, GL_FALSE, glm::value_ptr(model));
 	if (shader == shaderProgramID) glVertexAttrib3f(1, 0.8f, 0.1f, 0.1f);
 	glDrawArrays(GL_TRIANGLES, 0, 36);
 
-	// ±âÂ÷ Ã¢¹® 
+	// ê¸°ì°¨ ì°½ë¬¸
 	for (float i = -6.0f; i <= 6.0f; i += 2.0f) {
 		glm::mat4 winModel = glm::translate(glm::mat4(1.0f), glm::vec3(train.x + i, 0.8f, train.z));
-		winModel = glm::scale(winModel, glm::vec3(1.0f, 0.6f, 1.0f)); 
+		winModel = glm::scale(winModel, glm::vec3(1.0f, 0.6f, 1.0f));
 		glUniformMatrix4fv(glGetUniformLocation(shader, "model"), 1, GL_FALSE, glm::value_ptr(winModel));
-		if (shader == shaderProgramID) glVertexAttrib3f(1, 0.2f, 0.2f, 0.3f); 
+		if (shader == shaderProgramID) glVertexAttrib3f(1, 0.2f, 0.2f, 0.3f);
 		glDrawArrays(GL_TRIANGLES, 0, 36);
 	}
 }
 
-// Åë³ª¹« ±×¸®±â
+// í†µë‚˜ë¬´ ê·¸ë¦¬ê¸°
 void drawLog(const Log& logObj, GLuint shader) {
 	glm::mat4 model = glm::mat4(1.0f);
-	model = glm::translate(model, glm::vec3(logObj.x, 0.45f, logObj.z)); 
+	model = glm::translate(model, glm::vec3(logObj.x, 0.45f, logObj.z));
 
 	glm::vec3 scale = glm::vec3(logObj.width, 0.3f, 0.8f);
 
@@ -272,7 +273,7 @@ void drawLog(const Log& logObj, GLuint shader) {
 	drawPart(shader, model, glm::vec3(0.0f), scale, whiteColor);
 }
 
-// ¿¬ÀÙ ±×¸®±â
+// ì—°ì ê·¸ë¦¬ê¸°
 void drawLilyPad(const LilyPad& pad, GLuint shader)
 {
 	glm::mat4 model = glm::mat4(1.0f);
@@ -290,13 +291,13 @@ void drawLilyPad(const LilyPad& pad, GLuint shader)
 		whiteColor);
 }
 
-// ¾ÆÀÌÅÛ ±×¸®±â
+// ì•„ì´í…œ ê·¸ë¦¬ê¸°
 void drawItem(const Item& item, GLuint shader) {
 	if (item.isCollected) return;
 	glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(item.x, 0.5f, item.z));
 	model = glm::rotate(model, glm::radians(item.rotation), glm::vec3(0.0f, 1.0f, 0.0f));
 
-	// ¾ÆÀÌÅÛ Á¾·ù¿¡ µû¶ó ´Ù¸¥ ¸ğ¾ç ±×¸®±â
+	// ì•„ì´í…œ ì¢…ë¥˜ì— ë”°ë¼ ë‹¤ë¥¸ ëª¨ì–‘ ê·¸ë¦¬ê¸°
 	if (item.type == ITEM_REVERSE) {
         const glm::vec3 cyan(0.1f, 0.9f, 0.9f);
         drawPart(shader, model, glm::vec3(0.0f, 0.15f, 0.0f), glm::vec3(0.75f, 0.15f, 0.2f), cyan);
@@ -321,12 +322,12 @@ void drawItem(const Item& item, GLuint shader) {
 
 }
 
-// ÆÄÆ¼Å¬ ±×¸®±â
+// íŒŒí‹°í´ ê·¸ë¦¬ê¸°
 void drawParticles(GLuint shader) {
 	for (const auto& p : particles) {
 		glm::mat4 model = glm::mat4(1.0f);
 		model = glm::translate(model, p.position);
-		model = glm::scale(model, glm::vec3(p.scale)); 
+		model = glm::scale(model, glm::vec3(p.scale));
 
 		glUniformMatrix4fv(glGetUniformLocation(shader, "model"), 1, GL_FALSE, glm::value_ptr(model));
 
@@ -343,7 +344,7 @@ void renderObjects(GLuint shader, const glm::mat4& pvMatrix)
 
 	GLint useTexLoc = glGetUniformLocation(shader, "useTexture");
 	GLint texLoc = glGetUniformLocation(shader, "targetTexture");
-	GLint uvScaleLoc = glGetUniformLocation(shader, "uvScale"); 
+	GLint uvScaleLoc = glGetUniformLocation(shader, "uvScale");
 
 	int currentZ = (int)std::round(getViewFocus().z);
 	int drawRangeFront = 30;
@@ -367,37 +368,37 @@ void renderObjects(GLuint shader, const glm::mat4& pvMatrix)
 
 			if (shader == shaderProgramID) {
 
-				// CASE 1: °­ 
+				// CASE 1: ê°•
 				if (mapType[z] == 2) {
 					glActiveTexture(GL_TEXTURE1);
-					glBindTexture(GL_TEXTURE_2D, riverTexture); 
-					glUniform1i(texLoc, 1); 
-					glUniform1i(useTexLoc, 1); 
+					glBindTexture(GL_TEXTURE_2D, riverTexture);
+					glUniform1i(texLoc, 1);
+					glUniform1i(useTexLoc, 1);
 
 					glUniform2f(uvScaleLoc, groundWidth / 2.0f, 1.0f);
 
 					glVertexAttrib3f(1, 1.0f, 1.0f, 1.0f);
 				}
-				// CASE 2: ÀÜµğ 
+				// CASE 2: ì”ë””
 				else if (mapType[z] == 0) {
 					glActiveTexture(GL_TEXTURE1);
-					glBindTexture(GL_TEXTURE_2D, grassTexture); 
+					glBindTexture(GL_TEXTURE_2D, grassTexture);
 					glUniform1i(texLoc, 1);
-					glUniform1i(useTexLoc, 1); 
+					glUniform1i(useTexLoc, 1);
 
 					glUniform2f(uvScaleLoc, groundWidth / 2.0f, 1.0f);
 
 					glVertexAttrib3f(1, colors.grass.r, colors.grass.g, colors.grass.b);
 				}
-				// CASE 3: µµ·Î ¶Ç´Â Ã¶±æ
+				// CASE 3: ë„ë¡œ ë˜ëŠ” ì² ê¸¸
 				else {
 					glUniform1i(useTexLoc, 0);
 					glUniform2f(uvScaleLoc, 1.0f, 1.0f);
 
-					if (mapType[z] == 1) { // µµ·Î
+					if (mapType[z] == 1) { // ë„ë¡œ
 						glVertexAttrib3f(1, 0.2f, 0.2f, 0.2f);
 					}
-					else if (mapType[z] == 3) { // Ã¶±æ ¹Ù´Ú
+					else if (mapType[z] == 3) { // ì² ê¸¸ ë°”ë‹¥
 						glVertexAttrib3f(1, 0.5f, 0.5f, 0.55f);
 					}
 				}
@@ -405,11 +406,11 @@ void renderObjects(GLuint shader, const glm::mat4& pvMatrix)
 			glDrawArrays(GL_TRIANGLES, 0, 36);
 
 			if (shader == shaderProgramID) {
-				glUniform1i(useTexLoc, 0); 
-				glUniform2f(uvScaleLoc, 1.0f, 1.0f); 
+				glUniform1i(useTexLoc, 0);
+				glUniform2f(uvScaleLoc, 1.0f, 1.0f);
 			}
 
-			// Â÷¼± ±×¸®±â
+			// ì°¨ì„  ê·¸ë¦¬ê¸°
 			if (mapType[z] == 1) {
 				glm::vec3 lineScale = glm::vec3(1.0f, 0.02f, 0.15f);
 
@@ -427,7 +428,7 @@ void renderObjects(GLuint shader, const glm::mat4& pvMatrix)
 				}
 			}
 
-			// Ã¶±æ ±¸Á¶¹° ±×¸®±â
+			// ì² ê¸¸ êµ¬ì¡°ë¬¼ ê·¸ë¦¬ê¸°
 			if (mapType[z] == 3) {
 				bool isWarning = false;
 				bool isLightOn = false;
@@ -441,19 +442,19 @@ void renderObjects(GLuint shader, const glm::mat4& pvMatrix)
 				drawRail(z, isWarning, isLightOn, shader);
 			}
 
-			// ³ª¹« ±×¸®±â
+			// ë‚˜ë¬´ ê·¸ë¦¬ê¸°
 			if (treeMap.count(z)) {
 				for (int treeX : treeMap[z]) drawTree(treeX, z, shader);
 			}
 		}
 
-			// ÀÚµ¿Â÷
+			// ìë™ì°¨
 			for (const auto& car : cars) {
 				if (car.z < currentZ - drawRangeFront || car.z > currentZ + drawRangeBack) continue;
 				drawCar(car, shader);
 			}
 
-			// ±âÂ÷
+			// ê¸°ì°¨
 			for (const auto& train : trains) {
 				if (train.z < currentZ - drawRangeFront || train.z > currentZ + drawRangeBack) continue;
 				if (train.state == TRAIN_PASSING) {
@@ -461,15 +462,15 @@ void renderObjects(GLuint shader, const glm::mat4& pvMatrix)
 				}
 			}
 
-			// Åë³ª¹«
+			// í†µë‚˜ë¬´
 			for (const auto& logObj : logs) {
 				if (logObj.z < currentZ - drawRangeFront || logObj.z > currentZ + drawRangeBack) continue;
 
 				if (shader == shaderProgramID) {
 					glActiveTexture(GL_TEXTURE1);
-					glBindTexture(GL_TEXTURE_2D, logTexture); 
-					glUniform1i(texLoc, 1); 
-					glUniform1i(useTexLoc, 1); 
+					glBindTexture(GL_TEXTURE_2D, logTexture);
+					glUniform1i(texLoc, 1);
+					glUniform1i(useTexLoc, 1);
 
 					glUniform2f(uvScaleLoc, logObj.width, 1.0f);
 				}
@@ -482,17 +483,17 @@ void renderObjects(GLuint shader, const glm::mat4& pvMatrix)
 				}
 			}
 
-			// ¿¬ÀÙ
+			// ì—°ì
 			for (const auto& pad : lilyPads) {
 				if (pad.z < currentZ - drawRangeFront || pad.z > currentZ + drawRangeBack) continue;
 
 				if (shader == shaderProgramID) {
 					glActiveTexture(GL_TEXTURE1);
-					glBindTexture(GL_TEXTURE_2D, lilyPadTexture); 
-					glUniform1i(texLoc, 1); 
-					glUniform1i(useTexLoc, 1); 
+					glBindTexture(GL_TEXTURE_2D, lilyPadTexture);
+					glUniform1i(texLoc, 1);
+					glUniform1i(useTexLoc, 1);
 
-					glUniform2f(uvScaleLoc, 1.0f, 1.0f); 
+					glUniform2f(uvScaleLoc, 1.0f, 1.0f);
 				}
 
 				drawLilyPad(pad, shader);
@@ -504,7 +505,7 @@ void renderObjects(GLuint shader, const glm::mat4& pvMatrix)
 			}
 
 	if (!isGameOver) {
-		// ÇÃ·¹ÀÌ¾î (´ß)
+		// í”Œë ˆì´ì–´ (ë‹­)
 		glm::mat4 pModel = glm::translate(glm::mat4(1.0f), playerPos);
 		pModel = glm::rotate(pModel, glm::radians(playerRotation), glm::vec3(0.0f, 1.0f, 0.0f));
 		float scale = 0.7f;
@@ -623,6 +624,9 @@ static void drawInventorySlots() {
     const PlayerInventory* inventory = localItems.GetInventory(1);
     if (!inventory) return;
 
+    const GameViewport viewport = FitGameViewport(
+        glutGet(GLUT_WINDOW_WIDTH), glutGet(GLUT_WINDOW_HEIGHT));
+    if (viewport.width == 0 || viewport.height == 0) return;
     constexpr int kWindowWidth = 1280;
     constexpr int kWindowHeight = 960;
     constexpr int kSlotSize = 88;
@@ -718,8 +722,11 @@ static void drawInventorySlots() {
         const int left = kSlotLeft + slot * (kSlotSize + kSlotGap) + kBorder;
         const int bottom = kWindowHeight - kSlotTop - kSlotSize + kBorder;
         const int iconSize = kSlotSize - 2 * kBorder;
-        glViewport(left, bottom, iconSize, iconSize);
-        glScissor(left, bottom, iconSize, iconSize);
+        const int iconX = viewport.pixelX(static_cast<float>(left));
+        const int iconY = viewport.pixelY(static_cast<float>(bottom));
+        const int iconPixels = (std::max)(1, viewport.pixels(static_cast<float>(iconSize)));
+        glViewport(iconX, iconY, iconPixels, iconPixels);
+        glScissor(iconX, iconY, iconPixels, iconPixels);
         glClear(GL_DEPTH_BUFFER_BIT);
         Item icon{};
         icon.type = inventory->slots[slot] == ItemKind::Shield ? ITEM_SHIELD
@@ -728,7 +735,7 @@ static void drawInventorySlots() {
     }
 
     glDisable(GL_SCISSOR_TEST);
-    glViewport(0, 0, kWindowWidth, kWindowHeight);
+    glViewport(viewport.x, viewport.y, viewport.width, viewport.height);
 
     for (int slot = 0; slot < 2; ++slot) {
         const float labelX = static_cast<float>(
@@ -785,7 +792,7 @@ static void drawMenuButton(float x, float y, float width, float height, const ch
 	glPushMatrix();
 	glLoadIdentity();
 
-	// OpenGL »ç°¢Çü ÁÂÇ¥´Â ¾Æ·¡ÂÊÀÌ ¿øÁ¡ÀÌ¹Ç·Î º¯È¯
+	// OpenGL ì‚¬ê°í˜• ì¢Œí‘œëŠ” ì•„ë˜ìª½ì´ ì›ì ì´ë¯€ë¡œ ë³€í™˜
 	const float top = 960.0f - y;
 	const float bottom = 960.0f - y - height;
 
@@ -819,16 +826,17 @@ static void drawMenuScreen()
 	if (windowWidth <= 0 || windowHeight <= 0) {
 		return;
 	}
+	const GameViewport viewport = FitGameViewport(windowWidth, windowHeight);
 
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	glDisable(GL_SCISSOR_TEST);
-	glViewport(0, 0, windowWidth, windowHeight);
+	glViewport(viewport.x, viewport.y, viewport.width, viewport.height);
 
 	glDepthMask(GL_TRUE);
 	glClearColor(0.08f, 0.12f, 0.18f, 1.0f);
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-	// Å¸ÀÌÆ² È­¸é
+	// íƒ€ì´í‹€ í™”ë©´
 	if (clientScreen == ClientScreen::Title) {
 		glUseProgram(0);
 		glBindVertexArray(0);
@@ -885,14 +893,14 @@ static void drawMenuScreen()
 		return;
 	}
 
-	// ´ë±â¹æÀÇ ´ß ¸ğµ¨À» ±×¸± ÁØºñ
+	// ëŒ€ê¸°ë°©ì˜ ë‹­ ëª¨ë¸ì„ ê·¸ë¦´ ì¤€ë¹„
 	glUseProgram(shaderProgramID);
 	glBindVertexArray(vao);
 
 	glEnable(GL_DEPTH_TEST);
 	glDisable(GL_BLEND);
 
-	// ¸ğµ¨ ºÎÀ§º° »ö»óÀ» drawChicken()¿¡¼­ ÁöÁ¤
+	// ëª¨ë¸ ë¶€ìœ„ë³„ ìƒ‰ìƒì„ drawChicken()ì—ì„œ ì§€ì •
 	glDisableVertexAttribArray(1);
 
 	const glm::mat4 projection = glm::perspective(
@@ -900,13 +908,13 @@ static void drawMenuScreen()
 		260.0f / 300.0f,
 		0.1f, 20.0f);
 
-	// ´ß ºÎ¸®´Â -Z ¹æÇâÀÌ¹Ç·Î ¾ÕÂÊ¿¡¼­ ¹Ù¶óº½
+	// ë‹­ ë¶€ë¦¬ëŠ” -Z ë°©í–¥ì´ë¯€ë¡œ ì•ìª½ì—ì„œ ë°”ë¼ë´„
 	const glm::mat4 view = glm::lookAt(
 		glm::vec3(1.2f, 0.9f, -3.0f),
 		glm::vec3(0.0f, -0.05f, 0.0f),
 		glm::vec3(0.0f, 1.0f, 0.0f));
 
-	// ±âÁ¸ ÀÎº¥Åä¸® ¸ğµ¨°ú °°Àº ±×¸²ÀÚ Á¦¿Ü ¹æ½Ä
+	// ê¸°ì¡´ ì¸ë²¤í† ë¦¬ ëª¨ë¸ê³¼ ê°™ì€ ê·¸ë¦¼ì ì œì™¸ ë°©ì‹
 	const glm::mat4 noShadow = glm::translate(
 		glm::mat4(1.0f),
 		glm::vec3(0.0f, 0.0f, 4.0f));
@@ -938,23 +946,23 @@ static void drawMenuScreen()
 	glUniform1i(
 		glGetUniformLocation(shaderProgramID, "shadowMap"), 0);
 
-	// È­¸éÀÇ ¼¼ ±¸¿ª¿¡ °°Àº ´ß ¸ğµ¨À» °¢°¢ ±×¸®±â
+	// í™”ë©´ì˜ ì„¸ êµ¬ì—­ì— ê°™ì€ ë‹­ ëª¨ë¸ì„ ê°ê° ê·¸ë¦¬ê¸°
 	for (int i = 0;
 		i < static_cast<int>(lobby->members.size()) && i < 3;
 		++i){
 		const int centerX = 320 + i * 320;
 
 		glViewport(
-			(centerX - 130) * windowWidth / 1280,
-			360 * windowHeight / 960,
-			260 * windowWidth / 1280,
-			300 * windowHeight / 960);
+            viewport.pixelX(static_cast<float>(centerX - 130)),
+            viewport.pixelY(360.0f),
+            (std::max)(1, viewport.pixels(260.0f)),
+            (std::max)(1, viewport.pixels(300.0f)));
 
 		drawChicken(shaderProgramID, glm::mat4(1.0f));
 	}
 
-	// ±ÛÀÚ´Â Ã¢ ÀüÃ¼¸¦ ±âÁØÀ¸·Î Ç¥½Ã
-	glViewport(0, 0, windowWidth, windowHeight);
+	// ê¸€ìëŠ” ì°½ ì „ì²´ë¥¼ ê¸°ì¤€ìœ¼ë¡œ í‘œì‹œ
+	glViewport(viewport.x, viewport.y, viewport.width, viewport.height);
 
 	drawMenuText(640.0f, 180.0f, "LOBBY");
 
@@ -1052,7 +1060,7 @@ static void renderCenteredMessage(float centerY, const char* text)
 		return;
 	}
 
-	// ±ä ¹®±¸´Â ÁÂ¿ì ¿©¹é ¾È¿¡ µé¾î¿Àµµ·Ï Ãà¼Ò
+	// ê¸´ ë¬¸êµ¬ëŠ” ì¢Œìš° ì—¬ë°± ì•ˆì— ë“¤ì–´ì˜¤ë„ë¡ ì¶•ì†Œ
 	const float scale =(std::min)(1.0f, 1160.0f / width);
 
 	const float x =640.0f - (bounds.x + bounds.z) * 0.5f * scale;
@@ -1085,12 +1093,15 @@ static void renderCenteredMessage(float centerY, const char* text)
 
 GLvoid drawScene()
 {
+    const GameViewport viewport = FitGameViewport(
+        glutGet(GLUT_WINDOW_WIDTH), glutGet(GLUT_WINDOW_HEIGHT));
+    if (viewport.width <= 0 || viewport.height <= 0) return;
 	if (IsResultScreenActive()) {
 		DrawResultScreen();
 		glutSwapBuffers();
 		return;
 	}
-	// Å¸ÀÌÆ²°ú ´ë±â¹æ¿¡¼­´Â °ÔÀÓ ¿ùµå¸¦ ±×¸®Áö ¾ÊÀ½
+	// íƒ€ì´í‹€ê³¼ ëŒ€ê¸°ë°©ì—ì„œëŠ” ê²Œì„ ì›”ë“œë¥¼ ê·¸ë¦¬ì§€ ì•ŠìŒ
 	if (clientScreen != ClientScreen::Playing) {
 		drawMenuScreen();
 		glutSwapBuffers();
@@ -1114,11 +1125,11 @@ GLvoid drawScene()
 		cameraTarget + shakeOffset, glm::vec3(0, 1, 0));
 
 	/*glm::mat4 lightProjection = glm::ortho(-50.f, 50.f, -50.f, 50.f, 1.f, 100.f);
-	glm::mat4 lightView = glm::lookAt(lightPos, cameraTarget, glm::vec3(0, 1, 0)); 
+	glm::mat4 lightView = glm::lookAt(lightPos, cameraTarget, glm::vec3(0, 1, 0));
 	glm::mat4 lightSpaceMatrix = lightProjection * lightView;*/
 
-	
-	// ±×¸²ÀÚ ¿À·ù ¼öÁ¤ 
+
+	// ê·¸ë¦¼ì ì˜¤ë¥˜ ìˆ˜ì •
 	const glm::vec3 worldLightPos =
 		lightPos + glm::vec3(cameraTarget.x, 0.0f, cameraTarget.z);
 
@@ -1127,9 +1138,9 @@ GLvoid drawScene()
 	glm::mat4 lightSpaceMatrix = lightProjection * lightView;
 
 
-	
 
-	// ±×¸²ÀÚ ¸Ê »ı¼º 
+
+	// ê·¸ë¦¼ì ë§µ ìƒì„±
 	glViewport(0, 0, SHADOW_WIDTH, SHADOW_HEIGHT);
 	glBindFramebuffer(GL_FRAMEBUFFER, depthFBO);
 	glClear(GL_DEPTH_BUFFER_BIT);
@@ -1143,7 +1154,7 @@ GLvoid drawScene()
 
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
-	glViewport(0, 0, 1280, 960);
+	glViewport(viewport.x, viewport.y, viewport.width, viewport.height);
 	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 	glUseProgram(shaderProgramID);
@@ -1188,7 +1199,7 @@ GLvoid drawScene()
     }
     drawParticles(shaderProgramID);
 
-	// ³¯¾¾ ÆÄÆ¼Å¬ ·»´õ¸µ (º½/°¡À»/°Ü¿ï ÅëÇÕ)
+	// ë‚ ì”¨ íŒŒí‹°í´ ë Œë”ë§ (ë´„/ê°€ì„/ê²¨ìš¸ í†µí•©)
 
 	glUseProgram(shaderProgramID);
 	for (const auto& wp : weatherParticles) {
@@ -1206,7 +1217,7 @@ GLvoid drawScene()
 	}
 
 	// UI
-	// 1. Á¡¼ö Ç¥½Ã
+	// 1. ì ìˆ˜ í‘œì‹œ
 	std::string scoreStr = "SCORE: " + std::to_string(score);
 	renderTextWithOutline(20, 60, scoreStr.c_str());
 
@@ -1299,10 +1310,10 @@ void renderTextTTF(float x, float y, const char* text, float r, float g, float b
 	glDisable(GL_DEPTH_TEST);
 
 	glActiveTexture(GL_TEXTURE1);
-	glDisable(GL_TEXTURE_2D); 
+	glDisable(GL_TEXTURE_2D);
 
 	glActiveTexture(GL_TEXTURE0);
-	glEnable(GL_TEXTURE_2D); 
+	glEnable(GL_TEXTURE_2D);
 
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -1345,12 +1356,12 @@ void renderTextTTF(float x, float y, const char* text, float r, float g, float b
 }
 
 void renderTextWithOutline(float x, float y, const char* text) {
-	float offset = 5.0f; 
+	float offset = 5.0f;
 
-	renderTextTTF(x - offset, y, text, 0.0f, 0.0f, 0.0f); // ÁÂ
-	renderTextTTF(x + offset, y, text, 0.0f, 0.0f, 0.0f); // ¿ì
-	renderTextTTF(x, y - offset, text, 0.0f, 0.0f, 0.0f); // »ó
-	renderTextTTF(x, y + offset, text, 0.0f, 0.0f, 0.0f); // ÇÏ
+	renderTextTTF(x - offset, y, text, 0.0f, 0.0f, 0.0f); // ì¢Œ
+	renderTextTTF(x + offset, y, text, 0.0f, 0.0f, 0.0f); // ìš°
+	renderTextTTF(x, y - offset, text, 0.0f, 0.0f, 0.0f); // ìƒ
+	renderTextTTF(x, y + offset, text, 0.0f, 0.0f, 0.0f); // í•˜
 
 	renderTextTTF(x - offset, y - offset, text, 0.0f, 0.0f, 0.0f);
 	renderTextTTF(x + offset, y - offset, text, 0.0f, 0.0f, 0.0f);
@@ -1363,12 +1374,12 @@ void renderTextWithOutline(float x, float y, const char* text) {
 void drawLogo() {
 	glDisable(GL_LIGHTING);
 	glDisable(GL_DEPTH_TEST);
-	glUseProgram(0); 
+	glUseProgram(0);
 
 	glMatrixMode(GL_PROJECTION);
-	glPushMatrix(); 
+	glPushMatrix();
 	glLoadIdentity();
-	gluOrtho2D(0, 1280, 0, 960); 
+	gluOrtho2D(0, 1280, 0, 960);
 
 	glMatrixMode(GL_MODELVIEW);
 	glPushMatrix();
@@ -1382,22 +1393,22 @@ void drawLogo() {
 	glBindTexture(GL_TEXTURE_2D, logoTexture);
 
 	glColor3f(1.0f, 1.0f, 1.0f);
-	float w = 700.0f; 
-	float h = 500.0f; 
+	float w = 700.0f;
+	float h = 500.0f;
 
 	glBegin(GL_QUADS);
-	glTexCoord2f(0.0f, 0.0f); glVertex2f(logoX - w / 2, logoY - h / 2); // ÁÂÇÏ
-	glTexCoord2f(1.0f, 0.0f); glVertex2f(logoX + w / 2, logoY - h / 2); // ¿ìÇÏ
-	glTexCoord2f(1.0f, 1.0f); glVertex2f(logoX + w / 2, logoY + h / 2); // ¿ì»ó
-	glTexCoord2f(0.0f, 1.0f); glVertex2f(logoX - w / 2, logoY + h / 2); // ÁÂ»ó
+	glTexCoord2f(0.0f, 0.0f); glVertex2f(logoX - w / 2, logoY - h / 2); // ì¢Œí•˜
+	glTexCoord2f(1.0f, 0.0f); glVertex2f(logoX + w / 2, logoY - h / 2); // ìš°í•˜
+	glTexCoord2f(1.0f, 1.0f); glVertex2f(logoX + w / 2, logoY + h / 2); // ìš°ìƒ
+	glTexCoord2f(0.0f, 1.0f); glVertex2f(logoX - w / 2, logoY + h / 2); // ì¢Œìƒ
 	glEnd();
 
 	glDisable(GL_TEXTURE_2D);
 	glDisable(GL_BLEND);
-	glEnable(GL_DEPTH_TEST); 
+	glEnable(GL_DEPTH_TEST);
 
 	glMatrixMode(GL_PROJECTION);
-	glPopMatrix(); 
+	glPopMatrix();
 	glMatrixMode(GL_MODELVIEW);
 	glPopMatrix();
 }
@@ -1407,7 +1418,7 @@ void initFont(const char* filename, float pixelHeight) {
 
 	FILE* f = fopen(filename, "rb");
 	if (!f) {
-		printf("ÆùÆ® ÆÄÀÏÀ» Ã£À» ¼ö ¾ø½À´Ï´Ù: %s\n", filename);
+		printf("í°íŠ¸ íŒŒì¼ì„ ì°¾ì„ ìˆ˜ ì—†ìŠµë‹ˆë‹¤: %s\n", filename);
 		return;
 	}
 	fseek(f, 0, SEEK_END);

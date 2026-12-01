@@ -26,6 +26,17 @@ namespace Wire {
 
     constexpr std::size_t ResultSize = HeaderSize + 2 + ResultEntrySize * 3;
 
+    // FIX 재경기 요청: 공통 헤더 + 동의 여부
+    constexpr std::uint8_t Rematch = 15;
+    constexpr std::size_t RematchSize = HeaderSize + 1;
+
+    // FIX 재경기 투표 상태: 인원 수 + 참가자별 플레이어 번호·투표값
+    constexpr std::uint8_t RematchState = 16;
+    constexpr std::uint8_t RematchOpen = 22; //STATS 확인 후 질문 시작
+    constexpr std::size_t RematchVoteSize = 5;
+    constexpr std::size_t RematchStateSize =
+        HeaderSize + 1 + RematchVoteSize * 3;
+
     // 기존 이동 메시지
     constexpr std::uint8_t State = 10;
     constexpr std::uint8_t WorldPosition = 11;
@@ -90,6 +101,7 @@ namespace Wire {
     constexpr std::size_t ItemSpawnedSize = 25;
 
     constexpr std::uint32_t TickRate = 30;
+    constexpr std::uint64_t RematchTimeoutTicks = 30ull * TickRate;
     constexpr std::uint32_t MoveCooldownTicks = 3;
 
     enum class MoveStatus : std::uint8_t {
@@ -156,6 +168,9 @@ namespace LobbyWire {
     constexpr std::uint8_t Leave = 17;
     constexpr std::uint8_t RoomClose = 18;
     constexpr std::uint8_t Error = 21;
+
+    constexpr std::uint8_t CloseNormal = 0;
+    constexpr std::uint8_t CloseTimeout = 1;
 
     constexpr std::uint16_t Busy = 1;
     constexpr std::uint16_t BadPhase = 2;

@@ -1,8 +1,8 @@
-#include "ClientNetwork.h"
+ï»¿#include "ClientNetwork.h"
 #include "Logic.h"
 #include "Global.h"
-#include "Renderer.h" 
-#include "Texture.h" 
+#include "Renderer.h"
+#include "Texture.h"
 #include "WorldMotion.h"
 #include "ResultUI.h"
 
@@ -53,7 +53,7 @@ void generateLane(int z)
 		return;
 	}
 
-	static int lastRiverZ = 0; 
+	static int lastRiverZ = 0;
 
 	int growDir = (z < 0) ? -1 : 1;
 
@@ -65,7 +65,7 @@ void generateLane(int z)
 	int randVal = rand() % 10;
 
 	if (!forceRiver && randVal < 6) {
-		mapType[z] = 1; // µµ·Î
+		mapType[z] = 1; // ë„ë¡œ
 
 		int numCars = 1 + rand() % 2;
 		float speed = (0.05f + (rand() % 3) / 50.0f);
@@ -79,8 +79,8 @@ void generateLane(int z)
 		for (int i = 0; i < numCars; ++i) {
 			Car newCar;
 			newCar.z = (float)z;
-			
-			// ÀÚµ¿Â÷ °ãÄ§ ÇØ°á 
+
+			// ìë™ì°¨ ê²¹ì¹¨ í•´ê²°
 			newCar.x = startX + i * spacing;
 
 			if (newCar.x >= 18.0f) {
@@ -95,10 +95,10 @@ void generateLane(int z)
 		}
 	}
 
-	// °­
+	// ê°•
 	else if ((forceRiver || randVal < 7) && !prevWasRiver) {
 
-		int riverWidth = 2 + rand() % 3; 
+		int riverWidth = 2 + rand() % 3;
 
 		bool canPlaceRiver = true;
 		for (int k = 1; k < riverWidth; ++k) {
@@ -110,20 +110,20 @@ void generateLane(int z)
 		}
 
 		if (canPlaceRiver) {
-			lastRiverZ = z; 
-			int pathX = (rand() % 9) - 4; // Á¤´ä °æ·Î
+			lastRiverZ = z;
+			int pathX = (rand() % 9) - 4; // ì •ë‹µ ê²½ë¡œ
 
 			for (int k = 0; k < riverWidth; ++k) {
 				int currentZ = z + (k * growDir);
-				mapType[currentZ] = 2; 
+				mapType[currentZ] = 2;
 
 				bool isLogLane = (rand() % 2 == 0);
 
-				if (isLogLane) { // Åë³ª¹«
+				if (isLogLane) { // í†µë‚˜ë¬´
 					float speed = 0.03f + (rand() % 3) / 100.0f;
 					if (rand() % 2 == 0) speed *= -1.0f;
 
-					// ¾ÈÀü Åë³ª¹«
+					// ì•ˆì „ í†µë‚˜ë¬´
 					Log safeLog;
 					safeLog.z = (float)currentZ;
 					safeLog.width = 5.0f;
@@ -131,7 +131,7 @@ void generateLane(int z)
 					safeLog.x = (float)pathX;
 					logs.push_back(safeLog);
 
-					// ·£´ı Åë³ª¹«
+					// ëœë¤ í†µë‚˜ë¬´
 					int extraLogs = 1 + rand() % 2;
 					for (int i = 0; i < extraLogs; i++) {
 						Log log;
@@ -146,15 +146,15 @@ void generateLane(int z)
 					}
 					pathX += (speed > 0) ? 1 : -1;
 				}
-				else { // ¿¬ÀÙ
-					// ¾ÈÀü ¿¬ÀÙ ¹¶Ä¡
+				else { // ì—°ì
+					// ì•ˆì „ ì—°ì ë­‰ì¹˜
 					for (int offset = -1; offset <= 1; ++offset) {
 						LilyPad pad;
 						pad.z = (float)currentZ;
 						pad.x = (float)(pathX + offset);
 						if (pad.x > -15 && pad.x < 15) lilyPads.push_back(pad);
 					}
-					// Àå½Ä ¿¬ÀÙ
+					// ì¥ì‹ ì—°ì
 					for (int x = -14; x <= 14; x++) {
 						if (abs(x - pathX) <= 2) continue;
 						if (rand() % 100 < 35) {
@@ -171,31 +171,31 @@ void generateLane(int z)
 			}
 		}
 		else {
-			goto MAKE_GRASS; 
+			goto MAKE_GRASS;
 		}
 	}
-	// Ã¶±æ
+	// ì² ê¸¸
 	else if (randVal < 8) {
-		mapType[z] = 3; 
+		mapType[z] = 3;
 
-		// ±âÂ÷ °´Ã¼ »ı¼º
+		// ê¸°ì°¨ ê°ì²´ ìƒì„±
 		Train newTrain;
 		newTrain.z = (float)z;
-		newTrain.x = -50.0f; 
+		newTrain.x = -50.0f;
 		newTrain.speed = 0.0f;
 		newTrain.state = TRAIN_IDLE;
-		newTrain.timer = rand() % 200 + 100; 
+		newTrain.timer = rand() % 200 + 100;
 		newTrain.isLightOn = false;
 
 		trains.push_back(newTrain);
 	}
 
-	// ÀÜµğ
+	// ì”ë””
 	else {
 	MAKE_GRASS:
-		mapType[z] = 0; 
+		mapType[z] = 0;
 
-		// ³ª¹« ½É±â 
+		// ë‚˜ë¬´ ì‹¬ê¸°
 		for (int x = -15; x <= 15; ++x) {
 			if (rand() % 10 < 1) {
 				treeMap[z].push_back(x);
@@ -223,7 +223,7 @@ void spawnParticles(glm::vec3 pos, glm::vec3 color, int count, float speedScale)
 
 		p.velocity = glm::vec3(rX, rY, rZ);
 		p.color = color;
-		p.scale = (rand() % 5) / 20.0f + 0.1f; 
+		p.scale = (rand() % 5) / 20.0f + 0.1f;
 		p.life = 1.0f;
 
 		particles.push_back(p);
@@ -252,14 +252,14 @@ static std::vector<RemotePlayerView> getSpectatorCandidates()
 		return candidates;
 	}
 	for (const auto& player : activeClientNetwork->GetPlayers()) {
-		// ÀÚ½ÅÀ» Á¦¿ÜÇÑ »ıÁ¸ÀÚ¸¸ ÈÄº¸¿¡ Æ÷ÇÔ
+		// ìì‹ ì„ ì œì™¸í•œ ìƒì¡´ìë§Œ í›„ë³´ì— í¬í•¨
 		if (player.id != activeClientNetwork->GetMyPlayerId() &&
 			player.alive)
 		{
 			candidates.push_back(player);
 		}
 	}
-	// 1P ¡æ 2P ¡æ 3P ¼ø¼­
+	// 1P â†’ 2P â†’ 3P ìˆœì„œ
 	std::sort(
 		candidates.begin(),
 		candidates.end(),
@@ -271,7 +271,7 @@ static std::vector<RemotePlayerView> getSpectatorCandidates()
 
 void updateSpectator()
 {
-	// ¼­¹ö¿¡¼­ ÀÚ½ÅÀÇ »ç¸Á »óÅÂ°¡ Àü´ŞµÈ °æ¿ì¿¡µµ ¹İ¿µ
+	// ì„œë²„ì—ì„œ ìì‹ ì˜ ì‚¬ë§ ìƒíƒœê°€ ì „ë‹¬ëœ ê²½ìš°ì—ë„ ë°˜ì˜
 	if (activeClientNetwork &&
 		activeClientNetwork->GetLobby().stage == LobbyStage::Playing &&
 		clientScreen == ClientScreen::Playing)
@@ -292,7 +292,7 @@ void updateSpectator()
 		spectatorTargetId = 0;
 		return;
 	}
-	// »ç¸Á Á÷ÀüÀÇ È­¸é Èçµé¸²ÀÌ °üÀü È­¸é¿¡ ³²Áö ¾Êµµ·Ï Á¤¸®
+	// ì‚¬ë§ ì§ì „ì˜ í™”ë©´ í”ë“¤ë¦¼ì´ ê´€ì „ í™”ë©´ì— ë‚¨ì§€ ì•Šë„ë¡ ì •ë¦¬
 	shakeTimer = 0.0f;
 	const auto candidates = getSpectatorCandidates();
 	const auto current = std::find_if(
@@ -302,7 +302,7 @@ void updateSpectator()
 			return player.id == spectatorTargetId;
 		});
 
-	// ÃÖÃÊ ÁøÀÔ ¶Ç´Â ÇöÀç ´ë»óÀÇ »ç¸Á¡¤ÀÌÅ»
+	// ìµœì´ˆ ì§„ì… ë˜ëŠ” í˜„ì¬ ëŒ€ìƒì˜ ì‚¬ë§Â·ì´íƒˆ
 	if (current == candidates.end()) {
 		spectatorTargetId = candidates.empty()
 			? 0
@@ -675,6 +675,14 @@ static void applyItemEvent(const ItemEvent& event)
 
 	found->isCollected = true;
 }
+void returnToTitle()
+{
+    //ê²°ê³¼ í™•ì¸Â·ë°© í•´ì‚° í›„ ì²˜ìŒì²˜ëŸ¼ GAME STARTë¥¼ ëˆ„ë¥¼ ìˆ˜ ìˆê²Œ ë³µêµ¬
+    clientScreen = ClientScreen::Title;
+    introState = 2;
+    logoX = logoTargetX;
+}
+
 void resetGame()
 {
 	if (activeClientNetwork) {
@@ -733,7 +741,7 @@ void timer(int value)
 	}
 
 	if (clientScreen != ClientScreen::Playing) {
-		// Å¸ÀÌÆ²ÀÇ ±âÁ¸ ·Î°í µîÀå ¾Ö´Ï¸ŞÀÌ¼Ç
+		// íƒ€ì´í‹€ì˜ ê¸°ì¡´ ë¡œê³  ë“±ì¥ ì• ë‹ˆë©”ì´ì…˜
 		if (clientScreen == ClientScreen::Title &&
 			introState == 1)
 		{
@@ -799,25 +807,25 @@ void timer(int value)
 			}
 		}
 	}
-	// [ÀÎÆ®·Î ¾Ö´Ï¸ŞÀÌ¼Ç ·ÎÁ÷]
-	if (introState != 0) { 
+	// [ì¸íŠ¸ë¡œ ì• ë‹ˆë©”ì´ì…˜ ë¡œì§]
+	if (introState != 0) {
 
-		// »óÅÂ 1: ·Î°í µîÀå (¿ŞÂÊ -> Áß¾Ó)
+		// ìƒíƒœ 1: ë¡œê³  ë“±ì¥ (ì™¼ìª½ -> ì¤‘ì•™)
 		if (introState == 1) {
 			logoX = logoX + (logoTargetX - logoX) * 0.05f;
 			if (std::abs(logoX - logoTargetX) < 1.0f) {
 				logoX = logoTargetX;
-				introState = 2; 
+				introState = 2;
 			}
 		}
-		// »óÅÂ 2: ´ë±â
+		// ìƒíƒœ 2: ëŒ€ê¸°
 		else if (introState == 2) {
 		}
-		// »óÅÂ 3: ·Î°í ÅğÀå (Áß¾Ó -> ¿ŞÂÊ)
+		// ìƒíƒœ 3: ë¡œê³  í‡´ì¥ (ì¤‘ì•™ -> ì™¼ìª½)
 		else if (introState == 3) {
 			logoX = logoX + (logoStartX - logoX) * 0.05f;
 			if (std::abs(logoX - logoStartX) < 10.0f) {
-				introState = 0; 
+				introState = 0;
 			}
 		}
 
@@ -845,13 +853,13 @@ void timer(int value)
 		shakeTimer -= 0.016f;
 		if (shakeTimer <= 0.0f) {
 			shakeTimer = 0.0f;
-			shakeMagnitude = 0.0f; 
+			shakeMagnitude = 0.0f;
 		}
 	}
 
 	float restingY = 0.5f;
 
-	// ÆÄÆ¼Å¬ ¹°¸® ¾÷µ¥ÀÌÆ®
+	// íŒŒí‹°í´ ë¬¼ë¦¬ ì—…ë°ì´íŠ¸
 	for (auto it = particles.begin(); it != particles.end(); ) {
 		it->position += it->velocity;
 		it->life -= 0.05f;
@@ -915,7 +923,7 @@ void timer(int value)
     }
 
 		for (auto& logObj : logs) {
-			// ½½·Î¿ì È¿°ú Àû¿ë
+			// ìŠ¬ë¡œìš° íš¨ê³¼ ì ìš©
 			if (!activeClientNetwork) {
 				logObj.x += logObj.speed;
 
@@ -938,25 +946,25 @@ void timer(int value)
 			}
 		}
 
-		// [Ãæµ¹ °Ë»ç ½ÃÀÛ]
+		// [ì¶©ëŒ ê²€ì‚¬ ì‹œì‘]
 		bool isDead = false;
         const auto* itemEffects = localItems.GetPlayerEffects(1);
         const bool shieldActive = itemEffects && itemEffects->shieldRemainingMs > 0;
         const bool isInvincible = isGodMode || shieldActive;
 
-		// ÀÚµ¿Â÷ Ãæµ¹
+		// ìë™ì°¨ ì¶©ëŒ
 		for (auto& car : cars) {
 			if (!activeClientNetwork) {
 				car.x += car.speed;
 				if (car.x > 18.0f && car.speed > 0) {
-					car.x = -18.0f; 
+					car.x = -18.0f;
 				}
 				if (car.x < -18.0f && car.speed < 0) {
-					car.x = 18.0f; 
+					car.x = 18.0f;
 				}
 			}
 
-			// Ãæµ¹ Ã¼Å©
+			// ì¶©ëŒ ì²´í¬
 			bool hit = (abs(car.z - playerPos.z) < 0.2f && abs(car.x - playerPos.x) < 0.8f) ||
 				(abs(car.z - playerPos.z) < 0.08f && abs(car.x - playerPos.x) < 1.2f);
 
@@ -971,12 +979,12 @@ void timer(int value)
             }
         }
 
-		// ÀÍ»ç(¹°) ÆÇÁ¤
+		// ìµì‚¬(ë¬¼) íŒì •
 		int pZ = (int)std::round(playerPos.z);
 		if (!isMoving && mapType.count(pZ) && mapType[pZ] == 2) {
 			bool safe = false;
 			{
-				// Åë³ª¹« Ã¼Å©
+				// í†µë‚˜ë¬´ ì²´í¬
 				for (const auto& logObj : logs) {
 					if (logObj.z == (float)pZ &&
 						playerPos.x >= logObj.x - logObj.width / 2.0f - 0.4f &&
@@ -986,7 +994,7 @@ void timer(int value)
 						break;
 					}
 				}
-				// ¿¬ÀÙ Ã¼Å©
+				// ì—°ì ì²´í¬
 				if (!safe) {
 					for (const auto& pad : lilyPads) {
 						if (pad.z == (float)pZ && std::abs(playerPos.x - pad.x) < 0.6f) {
@@ -1009,7 +1017,7 @@ void timer(int value)
 			}
 		}
 
-		// ±âÂ÷ Ãæµ¹ °Ë»ç
+		// ê¸°ì°¨ ì¶©ëŒ ê²€ì‚¬
 		for (auto& t : trains) {
 			if (activeClientNetwork) {
 				if (t.state == TRAIN_PASSING) {
@@ -1062,7 +1070,7 @@ void timer(int value)
 					shakeMagnitude = 0.2f;
 				}
 
-				// Ãæµ¹ Ã¼Å©
+				// ì¶©ëŒ ì²´í¬
 				if (t.state == TRAIN_PASSING)
 				{
 					int playerGridZ = (int)std::round(playerPos.z);
@@ -1091,12 +1099,12 @@ void timer(int value)
 				return;
 			}
 
-			// ÆÄÆ¼Å¬ »ı¼º 
+			// íŒŒí‹°í´ ìƒì„±
 			spawnParticles(playerPos, glm::vec3(1.0f, 1.0f, 1.0f), 10, 1.0f);
 			spawnParticles(playerPos, glm::vec3(1.0f, 0.2f, 0.2f), 5, 1.0f);
 			spawnParticles(playerPos, glm::vec3(1.0f, 0.6f, 0.0f), 5, 1.0f);
 
-			isGameOver = true; 
+			isGameOver = true;
 
 			glutPostRedisplay();
 			glutTimerFunc(16, timer, 0);
@@ -1139,7 +1147,7 @@ void timer(int value)
 			playerStartPos.y = restingY;
 		}
 
-	// °èÀıº° ³¯¾¾ ÆÄÆ¼Å¬ »ı¼º ·ÎÁ÷
+	// ê³„ì ˆë³„ ë‚ ì”¨ íŒŒí‹°í´ ìƒì„± ë¡œì§
 	int currentPZ = (int)std::round(playerPos.z);
 	GameSeason nowSeason = getSeasonByZ(currentPZ);
 
@@ -1151,25 +1159,25 @@ void timer(int value)
 			float rangeZ = ((rand() % 500) / 10.0f) - 25.0f;
 			wp.pos = glm::vec3(playerPos.x + rangeX, 15.0f, playerPos.z + rangeZ);
 
-			wp.swayPhase = (rand() % 100) / 10.0f; 
+			wp.swayPhase = (rand() % 100) / 10.0f;
 
-			// °èÀıº° ¼Ó¼º ¼³Á¤
+			// ê³„ì ˆë³„ ì†ì„± ì„¤ì •
 			if (nowSeason == SPRING) {
-				// º½: º¢²É
-				wp.color = glm::vec3(0.9f, 0.4f, 0.6f); 
+				// ë´„: ë²šê½ƒ
+				wp.color = glm::vec3(0.9f, 0.4f, 0.6f);
 				wp.scaleVec = glm::vec3(0.15f, 0.02f, 0.15f);
 				wp.speed = 0.03f + (rand() % 5) / 100.0f;
 			}
 			else if (nowSeason == AUTUMN) {
-				// °¡À»: ³«¿±
-				float rVar = (rand() % 3) / 10.0f; 
+				// ê°€ì„: ë‚™ì—½
+				float rVar = (rand() % 3) / 10.0f;
 				wp.color = glm::vec3(0.7f + rVar, 0.35f, 0.05f);
 				wp.scaleVec = glm::vec3(0.2f, 0.02f, 0.2f);
 				wp.speed = 0.06f + (rand() % 5) / 100.0f;
 			}
 			else if (nowSeason == WINTER) {
-				// °Ü¿ï: ´« 
-				wp.color = glm::vec3(1.0f, 1.0f, 1.0f); 
+				// ê²¨ìš¸: ëˆˆ
+				wp.color = glm::vec3(1.0f, 1.0f, 1.0f);
 				wp.scaleVec = glm::vec3(0.12f, 0.12f, 0.12f);
 				wp.speed = 0.1f + (rand() % 10) / 100.0f;
 			}
@@ -1178,11 +1186,11 @@ void timer(int value)
 		}
 	}
 
-	// 3. ÆÄÆ¼Å¬ ¾÷µ¥ÀÌÆ® 
+	// 3. íŒŒí‹°í´ ì—…ë°ì´íŠ¸
 	for (auto it = weatherParticles.begin(); it != weatherParticles.end(); ) {
-		it->pos.y -= it->speed; 
+		it->pos.y -= it->speed;
 
-		// Èçµé¸®´Â È¿°ú
+		// í”ë“¤ë¦¬ëŠ” íš¨ê³¼
 		it->swayPhase += 0.05f;
 		it->pos.x += sin(it->swayPhase) * 0.03f;
 
@@ -1205,7 +1213,7 @@ void initGame()
 	transLoc = glGetUniformLocation(shaderProgramID, "trans");
 
 	float vertices[] = {
-		// À§Ä¡(X,Y,Z) // ÅØ½ºÃ³ ÁÂÇ¥(U,V)
+		// ìœ„ì¹˜(X,Y,Z) // í…ìŠ¤ì²˜ ì¢Œí‘œ(U,V)
 		-0.5f, -0.5f, -0.5f, 0.0f, 0.0f,
 		0.5f, -0.5f, -0.5f, 1.0f, 0.0f,
 		0.5f, 0.5f, -0.5f, 1.0f, 1.0f,
@@ -1249,37 +1257,37 @@ void initGame()
 		-0.5f, 0.5f, -0.5f, 0.0f, 1.0f
 	};
 
-	// ¹ÙÄûÃ¢¹®
-	glm::vec3 wheelColor = glm::vec3(0.1f, 0.1f, 0.1f); // °ËÀº»ö
-	glm::vec3 windowColor = glm::vec3(0.2f, 0.2f, 0.3f); // Â£Àº ÆÄ¶õ»ö/È¸»ö
+	// ë°”í€´ì°½ë¬¸
+	glm::vec3 wheelColor = glm::vec3(0.1f, 0.1f, 0.1f); // ê²€ì€ìƒ‰
+	glm::vec3 windowColor = glm::vec3(0.2f, 0.2f, 0.3f); // ì§™ì€ íŒŒë€ìƒ‰/íšŒìƒ‰
 
-	//¹ÙÄû4°³
+	//ë°”í€´4ê°œ
 	float wheelXOffset = 0.6f;
 	float wheelZOffset = 0.45f;
-	float wheelYOffset = -0.2f; 
+	float wheelYOffset = -0.2f;
 	float wheelScale = 0.3f;
 
-	//¼¼´Ü½ºÅ¸ÀÏ
+	//ì„¸ë‹¨ìŠ¤íƒ€ì¼
 	CarDesign sedan;
 	sedan.baseScale = 1.0f;
-	//¹Ùµğ±æ°í³³ÀÛ
-	sedan.parts.push_back({ glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(1.7f, 0.5f, 0.8f), glm::vec3(0.0f) }); 
-	// Ä³ºó/ÁöºØ¾ÕÂÊÀ§
-	sedan.parts.push_back({ glm::vec3(0.1f, 0.35f, 0.0f), glm::vec3(0.8f, 0.4f, 0.7f), glm::vec3(1.0f, 1.0f, 1.0f) }); // Èò»ö ÁöºØ
+	//ë°”ë””ê¸¸ê³ ë‚©ì‘
+	sedan.parts.push_back({ glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(1.7f, 0.5f, 0.8f), glm::vec3(0.0f) });
+	// ìºë¹ˆ/ì§€ë¶•ì•ìª½ìœ„
+	sedan.parts.push_back({ glm::vec3(0.1f, 0.35f, 0.0f), glm::vec3(0.8f, 0.4f, 0.7f), glm::vec3(1.0f, 1.0f, 1.0f) }); // í°ìƒ‰ ì§€ë¶•
 
-	//¾Õ¹ÙÄû
+	//ì•ë°”í€´
 	sedan.parts.push_back({ glm::vec3(wheelXOffset, wheelYOffset, wheelZOffset), glm::vec3(wheelScale), wheelColor });
 	sedan.parts.push_back({ glm::vec3(wheelXOffset, wheelYOffset, -wheelZOffset), glm::vec3(wheelScale), wheelColor });
-	//µŞ¹ÙÄû
+	//ë’·ë°”í€´
 	sedan.parts.push_back({ glm::vec3(-wheelXOffset, wheelYOffset, wheelZOffset), glm::vec3(wheelScale), wheelColor });
 	sedan.parts.push_back({ glm::vec3(-wheelXOffset, wheelYOffset, -wheelZOffset), glm::vec3(wheelScale), wheelColor });
 
-	//Ã¢¹® Ãß°¡
-	float windowXOffset = 0.1f; 
+	//ì°½ë¬¸ ì¶”ê°€
+	float windowXOffset = 0.1f;
 	float windowYOffset = 0.35f;
 	float windowScaleX = 0.7f;
 	float windowScaleY = 0.3f;
-	// ¿· Ã¢¹®
+	// ì˜† ì°½ë¬¸
 	sedan.parts.push_back({ glm::vec3(windowXOffset, windowYOffset, 0.45f), glm::vec3(windowScaleX, windowScaleY, 0.1f), windowColor });
 	sedan.parts.push_back({ glm::vec3(windowXOffset, windowYOffset, -0.45f), glm::vec3(windowScaleX, windowScaleY, 0.1f), windowColor });
 	carDesigns.push_back(sedan);
@@ -1287,58 +1295,58 @@ void initGame()
 	//2.suv
 	CarDesign suv_pickup;
 	suv_pickup.baseScale = 1.0f;
-	//¹Ùµğ
-	suv_pickup.parts.push_back({ glm::vec3(0.0f, -0.05f, 0.0f), glm::vec3(1.5f, 0.5f, 0.9f), glm::vec3(0.0f) }); 
-	//¾ÕºÎºĞ
-	suv_pickup.parts.push_back({ glm::vec3(0.65f, 0.2f, 0.0f), glm::vec3(0.6f, 0.2f, 0.8f), glm::vec3(0.0f) }); 
-	//Ä³ºó/ÁöºØ
-	suv_pickup.parts.push_back({ glm::vec3(0.2f, 0.5f, 0.0f), glm::vec3(0.8f, 0.4f, 0.8f), glm::vec3(1.0f, 1.0f, 1.0f) }); // Èò»ö ÁöºØ
+	//ë°”ë””
+	suv_pickup.parts.push_back({ glm::vec3(0.0f, -0.05f, 0.0f), glm::vec3(1.5f, 0.5f, 0.9f), glm::vec3(0.0f) });
+	//ì•ë¶€ë¶„
+	suv_pickup.parts.push_back({ glm::vec3(0.65f, 0.2f, 0.0f), glm::vec3(0.6f, 0.2f, 0.8f), glm::vec3(0.0f) });
+	//ìºë¹ˆ/ì§€ë¶•
+	suv_pickup.parts.push_back({ glm::vec3(0.2f, 0.5f, 0.0f), glm::vec3(0.8f, 0.4f, 0.8f), glm::vec3(1.0f, 1.0f, 1.0f) }); // í°ìƒ‰ ì§€ë¶•
 	suv_pickup.parts.push_back({ glm::vec3(wheelXOffset, wheelYOffset, wheelZOffset), glm::vec3(wheelScale), wheelColor });
 	suv_pickup.parts.push_back({ glm::vec3(wheelXOffset, wheelYOffset, -wheelZOffset), glm::vec3(wheelScale), wheelColor });
-	// µŞ¹ÙÄû
+	// ë’·ë°”í€´
 	suv_pickup.parts.push_back({ glm::vec3(-wheelXOffset, wheelYOffset, wheelZOffset), glm::vec3(wheelScale), wheelColor });
 	suv_pickup.parts.push_back({ glm::vec3(-wheelXOffset, wheelYOffset, -wheelZOffset), glm::vec3(wheelScale), wheelColor });
 
-	//Ã¢¹®Ãß°¡
-	// Ã¢¹® (Ãø¸é)
+	//ì°½ë¬¸ì¶”ê°€
+	// ì°½ë¬¸ (ì¸¡ë©´)
 	suv_pickup.parts.push_back({ glm::vec3(0.2f, 0.5f, 0.45f), glm::vec3(0.6f, 0.3f, 0.1f), windowColor });
 	suv_pickup.parts.push_back({ glm::vec3(0.2f, 0.5f, -0.45f), glm::vec3(0.6f, 0.3f, 0.1f), windowColor });
 	carDesigns.push_back(suv_pickup);
 
-	//3. Æ®·°
+	//3. íŠ¸ëŸ­
 	CarDesign truck;
 	truck.baseScale = 1.5f;
-	//¾Õ Ä³ºó
+	//ì• ìºë¹ˆ
 	truck.parts.push_back({ glm::vec3(0.5f, 0.1f, 0.0f), glm::vec3(0.7f, 0.7f, 0.9f), glm::vec3(0.0f) });
-	//µŞºÎºĞ
-	truck.parts.push_back({ glm::vec3(-0.7f, 0.2f, 0.0f), glm::vec3(2.0f, 1.2f, 0.95f), glm::vec3(0.9f, 0.9f, 0.9f) }); // È¸»ö È­¹°Ä­
-	//Ä³ºó/ÁöºØ (Èò»ö)
-	truck.parts.push_back({ glm::vec3(0.5f, 0.6f, 0.0f), glm::vec3(0.7f, 0.4f, 0.8f), glm::vec3(1.0f, 1.0f, 1.0f) }); // Èò»ö ÁöºØ
+	//ë’·ë¶€ë¶„
+	truck.parts.push_back({ glm::vec3(-0.7f, 0.2f, 0.0f), glm::vec3(2.0f, 1.2f, 0.95f), glm::vec3(0.9f, 0.9f, 0.9f) }); // íšŒìƒ‰ í™”ë¬¼ì¹¸
+	//ìºë¹ˆ/ì§€ë¶• (í°ìƒ‰)
+	truck.parts.push_back({ glm::vec3(0.5f, 0.6f, 0.0f), glm::vec3(0.7f, 0.4f, 0.8f), glm::vec3(1.0f, 1.0f, 1.0f) }); // í°ìƒ‰ ì§€ë¶•
 	truck.parts.push_back({ glm::vec3(wheelXOffset, wheelYOffset, wheelZOffset), glm::vec3(wheelScale), wheelColor });
 	truck.parts.push_back({ glm::vec3(wheelXOffset, wheelYOffset, -wheelZOffset), glm::vec3(wheelScale), wheelColor });
-	//µŞ¹ÙÄû
+	//ë’·ë°”í€´
 	truck.parts.push_back({ glm::vec3(-wheelXOffset, wheelYOffset, wheelZOffset), glm::vec3(wheelScale), wheelColor });
 	truck.parts.push_back({ glm::vec3(-wheelXOffset, wheelYOffset, -wheelZOffset), glm::vec3(wheelScale), wheelColor });
 
-	// Ã¢¹® Ãß°¡
-	// Ã¢¹® (Ãø¸é)
+	// ì°½ë¬¸ ì¶”ê°€
+	// ì°½ë¬¸ (ì¸¡ë©´)
 	truck.parts.push_back({ glm::vec3(0.2f, 0.5f, 0.45f), glm::vec3(0.6f, 0.3f, 0.1f), windowColor });
 	truck.parts.push_back({ glm::vec3(0.2f, 0.5f, -0.45f), glm::vec3(0.6f, 0.3f, 0.1f), windowColor });
 	carDesigns.push_back(truck);
 
-	//4. ÅÃ½Ã
+	//4. íƒì‹œ
 	CarDesign taxi = suv_pickup;
 	taxi.baseScale = 1.0f;
-	//·¥ÇÁ Ãß°¡
-	taxi.parts.push_back({ glm::vec3(0.2f, 0.8f, 0.0f), glm::vec3(0.2f, 0.1f, 0.5f), glm::vec3(1.0f, 1.0f, 0.0f) }); // ³ë¶õ»ö ·¥ÇÁ
+	//ë¨í”„ ì¶”ê°€
+	taxi.parts.push_back({ glm::vec3(0.2f, 0.8f, 0.0f), glm::vec3(0.2f, 0.1f, 0.5f), glm::vec3(1.0f, 1.0f, 0.0f) }); // ë…¸ë€ìƒ‰ ë¨í”„
 	taxi.parts.push_back({ glm::vec3(wheelXOffset, wheelYOffset, wheelZOffset), glm::vec3(wheelScale), wheelColor });
 	taxi.parts.push_back({ glm::vec3(wheelXOffset, wheelYOffset, -wheelZOffset), glm::vec3(wheelScale), wheelColor });
-	// µŞ¹ÙÄû
+	// ë’·ë°”í€´
 	taxi.parts.push_back({ glm::vec3(-wheelXOffset, wheelYOffset, wheelZOffset), glm::vec3(wheelScale), wheelColor });
 	taxi.parts.push_back({ glm::vec3(-wheelXOffset, wheelYOffset, -wheelZOffset), glm::vec3(wheelScale), wheelColor });
 
-	//Ã¢¹®
-	// Ã¢¹® (Ãø¸é)
+	//ì°½ë¬¸
+	// ì°½ë¬¸ (ì¸¡ë©´)
 	taxi.parts.push_back({ glm::vec3(0.2f, 0.5f, 0.45f), glm::vec3(0.6f, 0.3f, 0.1f), windowColor });
 	taxi.parts.push_back({ glm::vec3(0.2f, 0.5f, -0.45f), glm::vec3(0.6f, 0.3f, 0.1f), windowColor });
 	carDesigns.push_back(taxi);
