@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "Common.h"
+void beginBirdCarry();
 
 GameSeason getSeasonByZ(int z);
 bool isTreeAt(int x, int z);

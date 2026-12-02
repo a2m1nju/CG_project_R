@@ -717,6 +717,23 @@ void resetGame()
 	spawnItem(0, -1, static_cast<ItemType>(ITEM_REVERSE + rand() % 3));
 }
 
+static std::chrono::steady_clock::time_point birdCarryStartedAt;
+
+void beginBirdCarry()
+{
+    birdCarryStartedAt = std::chrono::steady_clock::now();
+    localBirdCarry = BirdCarryAnimation{};
+    localBirdCarry.active = true;
+    localBirdCarry.origin = playerPos;
+    localItems.ClearPlayerEffects(1);
+    itemFeedbackMessage.clear();
+    itemFeedbackUntilMs = 0;
+    isMoving = false;
+    bananaReboundPending = false;
+    playerTargetPos = playerPos;
+    playerStartPos = playerPos;
+}
+
 void timer(int value)
 {
 	if (IsResultScreenActive()) {
@@ -804,7 +821,8 @@ void timer(int value)
     previousTickMs = nowMs;
     const float elapsedSeconds = elapsedMs / 1000.0f;
     if (localBirdCarry.active) {
-        localBirdCarry.elapsedSeconds += elapsedSeconds;
+        localBirdCarry.elapsedSeconds = std::chrono::duration<float>(
+            std::chrono::steady_clock::now() - birdCarryStartedAt).count();
         if (localBirdCarry.elapsedSeconds >= BirdCarryDurationSeconds) {
             localBirdCarry.active = false;
             isGameOver = true;
@@ -1133,16 +1151,7 @@ void timer(int value)
 
 		if (serverReportedDead || (isDead && !shieldActive)) {
 			if (serverReportedDead && serverDeathReason == Wire::DeathReason::Chase) {
-				localBirdCarry = BirdCarryAnimation{};
-				localBirdCarry.active = true;
-				localBirdCarry.origin = playerPos;
-				localItems.ClearPlayerEffects(1);
-				itemFeedbackMessage.clear();
-				itemFeedbackUntilMs = 0;
-				isMoving = false;
-				bananaReboundPending = false;
-				playerTargetPos = playerPos;
-				playerStartPos = playerPos;
+                beginBirdCarry();
 				glutPostRedisplay();
 				glutTimerFunc(16, timer, 0);
 				return;

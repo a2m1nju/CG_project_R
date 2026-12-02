@@ -193,6 +193,9 @@ public:
         return result;
     }
 
+    bool GetResultAppearance(std::uint32_t playerId, CharacterId& character,
+        AccessoryLoadout& accessories) const;
+
     bool RequestJoin(const std::string& nickname);
     bool RequestReady(bool ready);
     bool RequestRematch(bool agree);
@@ -278,6 +281,7 @@ private:
 
     LobbyView lobby;
     ResultData result{};
+    std::vector<LobbyMemberView> resultAppearances;
 
     int HandleResultPacket(
         const std::uint8_t* packet,
@@ -321,7 +325,7 @@ private:
     bool itemReady = false;
     bool resetRequested = false;
 
-    void ClearWorld();
+    void ClearWorld(bool preserveDeathPresentation = false);
     void ClearItems();
 
     int HandleWorldPacket(

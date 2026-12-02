@@ -3,6 +3,7 @@
 #include "Renderer.h"
 #include "Logic.h"
 #include "ClientNetwork.h"
+#include "CharacterModels.h"
 
 #include <array>
 #include <cstdio>
@@ -24,6 +25,14 @@ namespace {
     using Entry = ResultEntry;
 
     std::array<Entry, 3> entries{};
+
+    struct ResultAppearance {
+        std::uint32_t playerId = 0;
+        CharacterId character = CharacterId::Chicken;
+        AccessoryLoadout accessories{};
+    };
+
+    std::array<ResultAppearance, 3> appearances{};
 
     std::uint32_t myPlayerId = 0;
     std::uint32_t shownRound = 0;
@@ -756,6 +765,17 @@ void OpenResultScreen(const ResultData& data, std::uint32_t selfId)
         }
     );
 
+    // Keep the same player's appearance even after the room or connection closes.
+    appearances = {};
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        auto& appearance = appearances[i];
+        appearance.playerId = entries[i].playerId;
+        if (activeClientNetwork) {
+            activeClientNetwork->GetResultAppearance(appearance.playerId,
+                appearance.character, appearance.accessories);
+        }
+    }
+
     shownRound = data.roundId;
     myPlayerId = selfId;
 
@@ -782,6 +802,11 @@ void OpenResultPreview()
         {2, 65, 1200, 6, 1, 3, false}
     } };
 
+    appearances = {};
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        appearances[i].playerId = entries[i].playerId;
+    }
+
     shownRound = 0;
     myPlayerId = 1;
 
@@ -797,6 +822,8 @@ void CloseResultScreen()
 {
     active = false;
     previewMode = false;
+
+    appearances = {};
 
     shownRound = 0;
     myPlayerId = 0;
@@ -817,7 +844,6 @@ void DrawResultPlayer(std::uint32_t playerId, const glm::vec3& footPosition, flo
         return;
     }
 
-    // 커스터마이징 통합 시 모델 선택은 이곳에서 연결.
     glm::mat4 model = glm::translate(glm::mat4(1), footPosition + glm::vec3(0, .5f * scale, 0));
 
     const double seconds = glutGet(GLUT_ELAPSED_TIME) * 0.001;
@@ -839,7 +865,14 @@ void DrawResultPlayer(std::uint32_t playerId, const glm::vec3& footPosition, flo
         glm::vec3(scale)
     );
 
-    drawChicken(shaderProgramID, model);
+    for (const auto& appearance : appearances) {
+        if (appearance.playerId == playerId) {
+            drawCharacter(shaderProgramID, model, appearance.character,
+                appearance.accessories.head, appearance.accessories.back,
+                appearance.accessories.face);
+            break;
+        }
+    }
 }
 
 void DrawResultScreen()

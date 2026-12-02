@@ -4,7 +4,7 @@
 #include <iostream>
 #include <algorithm>
 
-void ClientNetwork::ClearWorld()
+void ClientNetwork::ClearWorld(bool preserveDeathPresentation)
 {
     ClearItems();
     roundId = 0;
@@ -26,7 +26,7 @@ void ClientNetwork::ClearWorld()
     worldEvents.clear();
     players.clear();
     lastVisualSent = {};
-    localBirdCarry = BirdCarryAnimation{};
+    if (!preserveDeathPresentation) localBirdCarry = BirdCarryAnimation{};
 }
 
 bool ClientNetwork::TakeWorldEvent(WorldEvent& event)
@@ -152,6 +152,7 @@ int ClientNetwork::HandleWorldPacket(
         {
             ClearWorld();
             result = ResultData{};
+            resultAppearances.clear();
             lobby.rematchVotes.fill(RematchVote::UNSET);
             lobby.rematchPromptOpen = false;
             lobby.rematchSubmitted = false;

@@ -2,6 +2,8 @@
 #include <ws2tcpip.h>
 #include <iostream>
 #include <cmath>
+#include "Global.h"
+#include "Logic.h"
 #include <utility>
 #include <algorithm>
 
@@ -187,7 +189,7 @@ bool ClientNetwork::RequestRematch(bool agree)
 void ClientNetwork::ResetLobby(const char* message)
 {
     const bool keepResult = lobby.stage == LobbyStage::Result && result.roundId != 0;
-    ClearWorld();
+    ClearWorld(keepResult);
     lobby = LobbyView{};
     lobby.message = message;
     characterSelectionPending = false;
@@ -202,7 +204,19 @@ void ClientNetwork::ResetLobby(const char* message)
     }
     else {
         result = ResultData{};
+        resultAppearances.clear();
     }
+}
+
+bool ClientNetwork::GetResultAppearance(std::uint32_t playerId,
+    CharacterId& character, AccessoryLoadout& accessories) const
+{
+    const auto found = std::find_if(resultAppearances.begin(), resultAppearances.end(),
+        [playerId](const LobbyMemberView& p) { return p.id == playerId; });
+    if (found == resultAppearances.end()) return false;
+    character = found->characterId;
+    accessories = found->accessories;
+    return true;
 }
 
 bool ClientNetwork::ConfirmResult()
@@ -211,6 +225,7 @@ bool ClientNetwork::ConfirmResult()
         return false;
     }
     result = ResultData{};
+    resultAppearances.clear();
     lobby = LobbyView{};
     if (!IsConnected()) {
         myPlayerId = 0;
@@ -361,6 +376,30 @@ int ClientNetwork::HandleResultPacket(
         return -1;
     }
 
+    resultAppearances.clear();
+    for (const auto& entry : received.entries) {
+        LobbyMemberView appearance;
+        appearance.id = entry.playerId;
+        const auto player = std::find_if(players.begin(), players.end(),
+            [&entry](const RemotePlayerView& p) { return p.id == entry.playerId; });
+        const auto member = std::find_if(lobby.members.begin(), lobby.members.end(),
+            [&entry](const LobbyMemberView& p) { return p.id == entry.playerId; });
+        if (player != players.end()) {
+            appearance.characterId = player->characterId;
+            appearance.accessories = player->accessories;
+        } else if (member != lobby.members.end()) {
+            appearance.characterId = member->characterId;
+            appearance.accessories = member->accessories;
+        }
+        resultAppearances.push_back(appearance);
+    }
+    const auto self = std::find_if(players.begin(), players.end(),
+        [this](const RemotePlayerView& p) { return p.id == myPlayerId; });
+    if (self != players.end() && !self->alive &&
+        self->deathReason == Wire::DeathReason::Chase &&
+        !localBirdCarry.active && !isGameOver) {
+        beginBirdCarry();
+    }
     result = received;
     lobby.rematchVotes.fill(RematchVote::UNSET);
     lobby.rematchPromptOpen = false;

@@ -159,6 +159,18 @@ namespace {
             nextScreen = ClientScreen::Playing;
             break;
         case LobbyStage::Result:
+            // RESULT can arrive in the same receive batch as the final death.
+            // Let the logic timer start and finish the local carry animation.
+            if (localBirdCarry.active || (!isGameOver &&
+                std::any_of(activeClientNetwork->GetPlayers().begin(),
+                    activeClientNetwork->GetPlayers().end(),
+                    [](const RemotePlayerView& player) {
+                        return player.id == activeClientNetwork->GetMyPlayerId() &&
+                            !player.alive && player.deathReason == Wire::DeathReason::Chase;
+                    }))) {
+                nextScreen = ClientScreen::Playing;
+                break;
+            }
             OpenResultScreen(activeClientNetwork->GetResult(),
                 activeClientNetwork->GetMyPlayerId());
             nextScreen = ClientScreen::Result;
