@@ -2,12 +2,16 @@
 
 #include <winsock2.h>
 #include "Protocol.h"
+#include "CharacterAppearance.h"
 #include "Room.h"
 #include "WorldState.h"
 #include "ItemSystem.h"
+#include "ScreenChase.h"
 
 #include <array>
 #include <atomic>
+#include <deque>
+#include <random>
 #include <vector>
 #include <string>
 
@@ -45,6 +49,7 @@ private:
         std::uint32_t sendSeq = 0;
 
         std::uint64_t nextMoveTick = 0;
+        bool boostShortCooldownNext = true;
         float x = 0, z = 0, rotation = 0;
         // 다른 클라이언트에 전달할 화면 표시용 좌표
         float visualX = 0;
@@ -68,10 +73,12 @@ private:
         std::int32_t announcedMinZ = 0;
         std::int32_t announcedMaxZ = 0;
 
-
+        Wire::DeathReason deathReason = Wire::DeathReason::None;
         Wire::MoveStatus status = Wire::MoveStatus::Idle;
 
         std::string nickname;
+        CharacterId characterId = CharacterId::Chicken;
+        AccessoryLoadout accessories;
         bool drop = false;
     };
 
@@ -87,10 +94,14 @@ private:
 
     WorldState& world;
     ItemSystem items;
+    std::mt19937 attackTargetRng{ std::random_device{}() };
+    std::mt19937 itemSpawnRng{ std::random_device{}() };
+    std::deque<GroundItem> pendingGroundItems;
     ObjectId nextSpawnItemId = 1;
 
     std::uint64_t currentTick = 0;
     std::uint64_t loadingStartTick = 0;
+    std::uint64_t roundStartTick = 0;
 
     void RemoveSession(std::size_t index);
     bool ProcessPackets(TransportSession& session, std::uint64_t tick);
@@ -138,6 +149,8 @@ private:
     void PumpWorldPackets(TransportSession& session, std::uint32_t tick);
 
     void ResetWorld(std::uint32_t roundId);
+    void QueueItemsForNewLanes(const std::vector<WorldLaneData>& lanes);
+    void PublishPendingItems();
 
     bool HandleItemRequest(
         TransportSession& session,

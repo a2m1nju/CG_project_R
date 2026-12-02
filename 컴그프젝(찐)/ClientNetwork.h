@@ -3,8 +3,11 @@
 #include <winsock2.h>
 #include "Protocol.h"
 #include "Room.h" //기존 ResultData 재사용
+#include "CharacterAppearance.h"
+#include "ScreenChase.h"
 
 #include <vector>
+#include <array>
 #include <chrono>
 #include <deque>
 #include <set>
@@ -24,6 +27,8 @@ enum class LobbyStage {
 struct LobbyMemberView {
     std::uint32_t id = 0;
     bool ready = false;
+    CharacterId characterId = CharacterId::Chicken;
+    AccessoryLoadout accessories;
     std::string nickname;
 };
 
@@ -65,9 +70,14 @@ struct WorldEvent {
 struct RemotePlayerView {
     std::uint32_t id = 0;
     std::uint8_t slot = 0;
-
+    CharacterId characterId = CharacterId::Chicken;
+    AccessoryLoadout accessories;
     float x = 0, z = 0, rotation = 0;
     bool alive = true;
+    Wire::DeathReason deathReason = Wire::DeathReason::None;
+    std::uint32_t shieldRemainingMs = 0;
+    float moveStartX = 0, moveStartZ = 0;
+    std::chrono::steady_clock::time_point moveStarted{};
 
     float visualX = 0;
     float visualY = 0.5f;
@@ -189,7 +199,13 @@ public:
     bool RequestRematchOpen();
     int GetRematchSecondsLeft() const;
     bool ConfirmResult();
+    bool RequestCharacterSelection(CharacterId id);
+    bool RequestAppearanceSelection(CharacterId id, AccessoryLoadout accessories);
     bool RequestLeave();
+
+    CharacterId GetMyCharacterId() const { return myCharacterId; }
+    AccessoryLoadout GetMyAccessories() const { return myAccessories; }
+    bool IsCharacterSelectionPending() const { return characterSelectionPending; }
 
     bool IsMyLobbyReady() const
     {
@@ -208,6 +224,18 @@ public:
     const std::vector<RemotePlayerView>& GetPlayers() const
     {
         return players;
+    }
+
+    bool ChaseActive() const
+    {
+        return roundStartTick != 0 && lastPlayersTick != 0 &&
+            ScreenChase::Active(std::uint32_t(lastPlayersTick - roundStartTick));
+    }
+
+    float ChaseFrontZ() const
+    {
+        return ScreenChase::FrontZ(
+            std::uint32_t(lastPlayersTick - roundStartTick));
     }
 
     bool TakeItemEvent(ItemEvent& event);
@@ -236,6 +264,8 @@ private:
     std::uint32_t inputSeq = 0;
     std::uint32_t pendingInput = 0;
     std::uint32_t roundId = 0;
+    std::uint32_t roundStartTick = 0;
+    std::uint32_t lastPlayersTick = 0;
     std::uint32_t myPlayerId = 0;
 
     std::chrono::steady_clock::time_point lastState{}, pendingSince{};
@@ -256,6 +286,12 @@ private:
     int HandleRematchStatePacket(
         const std::uint8_t* packet,
         std::size_t size);
+    CharacterId myCharacterId = CharacterId::Chicken;
+    CharacterId requestedCharacterId = CharacterId::Chicken;
+    AccessoryLoadout myAccessories;
+    AccessoryLoadout requestedAccessories;
+    std::array<AccessoryLoadout, CharacterCount> savedAccessories{};
+    bool characterSelectionPending = false;
 
     int HandleLobbyPacket(
         const std::uint8_t* packet,

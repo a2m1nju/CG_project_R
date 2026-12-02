@@ -258,6 +258,14 @@ void ServerNetwork::PublishLobby()
         packet.push_back(room.ready[i] ? 1 : 0);
         packet.push_back(
             static_cast<std::uint8_t>(nickname.size()));
+        packet.push_back(session ?
+            static_cast<std::uint8_t>(session->characterId) : 0);
+        packet.push_back(session ?
+            static_cast<std::uint8_t>(session->accessories.head) : 0);
+        packet.push_back(session ?
+            static_cast<std::uint8_t>(session->accessories.back) : 0);
+        packet.push_back(session ?
+            static_cast<std::uint8_t>(session->accessories.face) : 0);
 
         packet.insert(
             packet.end(),
@@ -301,6 +309,8 @@ void ServerNetwork::CloseLobby(SessionId leaverId, std::uint8_t reason)
         }
 
         if (auto* leaver = FindSession(leaverId)) {
+            if (leaver->deathReason == Wire::DeathReason::None)
+                leaver->deathReason = Wire::DeathReason::Other;
             leaver->snapshotting = false;
             leaver->itemSnapshotPending = false;
             leaver->roundId = 0;
@@ -350,6 +360,9 @@ void ServerNetwork::CloseLobby(SessionId leaverId, std::uint8_t reason)
             session->snapshotting = false;
             session->itemSnapshotPending = false;
             session->roundId = 0;
+            session->characterId = CharacterId::Chicken;
+            session->accessories = {};
+            session->deathReason = Wire::DeathReason::Other;
 
             items.RemovePlayer(session->id);
 
@@ -373,6 +386,7 @@ int ServerNetwork::HandleLobbyPacket(
 
     if (type != LobbyWire::Join &&
         type != LobbyWire::Ready &&
+        type != LobbyWire::CharacterSelection &&
         type != LobbyWire::Leave)
     {
         return 0;
@@ -431,6 +445,8 @@ int ServerNetwork::HandleLobbyPacket(
         session.nickname.assign(
             reinterpret_cast<const char*>(packet + 13),
             nameLength);
+        session.characterId = CharacterId::Chicken;
+        session.accessories = {};
 
         auto welcome = LobbyWire::MakePacket(
             LobbyWire::Welcome, 8);
@@ -494,6 +510,39 @@ int ServerNetwork::HandleLobbyPacket(
 
         PublishLobby();
         BeginLoading();
+        return 1;
+    }
+
+    if (type == LobbyWire::CharacterSelection) {
+        if (size != 20) return -1;
+
+        const auto character = static_cast<CharacterId>(packet[16]);
+        const auto head = static_cast<HeadAccessory>(packet[17]);
+        const auto back = static_cast<BackAccessory>(packet[18]);
+        const auto face = static_cast<FaceAccessory>(packet[19]);
+
+        if (room.phase != ServicePhase::READY_LOBBY ||
+            !IsLobbyMember(session.id) ||
+            !IsValidCharacterId(packet[16]) ||
+            !CanEquipHead(character, head) || !CanEquipBack(character, back) ||
+            !CanEquipFace(character, face))
+        {
+            SendLobbyError(session, LobbyWire::BadPhase, type, sequence);
+            return 1;
+        }
+        if (Wire::Read32(packet + 12) != room.lobbyEpoch) {
+            SendLobbyError(session, LobbyWire::Stale, type, sequence);
+            return 1;
+        }
+        const auto it = std::find(room.members.begin(),
+                                  room.members.end(), session.id);
+        if (room.ready[static_cast<std::size_t>(it - room.members.begin())]) {
+            SendLobbyError(session, LobbyWire::BadPhase, type, sequence);
+            return 1;
+        }
+        session.characterId = character;
+        session.accessories = {head, back, face};
+        PublishLobby();
         return 1;
     }
 
@@ -795,6 +844,7 @@ bool ServerNetwork::ProcessPackets(
                 if (p[20] == 0) {
                     RoundController controller(*lobbyRoom, world);
                     controller.RecordDeath(s.id, tick);
+                    s.deathReason = Wire::DeathReason::Other;
                 }
             }
         }
@@ -871,15 +921,29 @@ bool ServerNetwork::ProcessPackets(
 
                     const int gridX = static_cast<int>(x);
 
+                    bool occupied = false;
+                    for (std::size_t i = 0; i < sessionCount; ++i) {
+                        const auto& other = sessions[i];
+                        if (other.id != s.id && IsRoundMember(other.id) &&
+                            world.IsAlive(other.id) &&
+                            std::abs(other.x - x) < 0.5f &&
+                            std::abs(other.z - z) < 0.5f) {
+                            occupied = true;
+                            break;
+                        }
+                    }
+
                     const bool blocked =
                         gridX < -15 ||
                         gridX > 15 ||
                         !lane ||
+                        occupied ||
                         (lane->treeMask &
                             (std::uint32_t{ 1 } <<
                                 (gridX + 15))) != 0;
 
                     if (blocked) {
+                        s.rotation = rotation;
                         s.status =
                             Wire::MoveStatus::Invalid;
                     }
@@ -889,8 +953,19 @@ bool ServerNetwork::ProcessPackets(
                         RoundController(*lobbyRoom, world).RecordPosition(s.id, s.z);
                         s.rotation = rotation;
 
-                        s.nextMoveTick =
-                            tick + Wire::MoveCooldownTicks;
+                        const auto* moveEffects =
+                            items.GetPlayerEffects(s.id);
+                        if (moveEffects && moveEffects->boostRemainingMs > 0) {
+                            s.nextMoveTick = tick +
+                                (s.boostShortCooldownNext
+                                    ? Wire::BoostMoveCooldownShortTicks
+                                    : Wire::BoostMoveCooldownLongTicks);
+                            s.boostShortCooldownNext = !s.boostShortCooldownNext;
+                        }
+                        else {
+                            s.nextMoveTick = tick + Wire::MoveCooldownTicks;
+                            s.boostShortCooldownNext = true;
+                        }
 
                         s.status =
                             Wire::MoveStatus::Accepted;
@@ -952,6 +1027,17 @@ void ServerNetwork::Tick(std::uint64_t tick)
     if (lobbyRoom &&
         lobbyRoom->phase == ServicePhase::PLAYING)
     {
+        const auto elapsedTicks = tick - roundStartTick;
+        for (std::size_t i = 0; i < sessionCount; ++i) {
+            auto& session = sessions[i];
+            if (IsRoundMember(session.id) && world.IsAlive(session.id) &&
+                ScreenChase::Overtaken(session.z, elapsedTicks)) {
+                RoundController(*lobbyRoom, world).RecordDeath(session.id, tick);
+                session.deathReason = Wire::DeathReason::Chase;
+                items.ClearPlayerEffects(session.id);
+            }
+        }
+
         auto minZ = world.MinZ();
         auto maxZ = world.MaxZ();
 
@@ -965,7 +1051,8 @@ void ServerNetwork::Tick(std::uint64_t tick)
             maxZ = (std::max)(maxZ, z + 10);
         }
 
-        world.EnsureRange(minZ, maxZ, 8);
+        QueueItemsForNewLanes(world.EnsureRange(minZ, maxZ, 8));
+        PublishPendingItems();
         world.Step(tick);
     }
 
@@ -1363,6 +1450,7 @@ void ServerNetwork::StartRoundSnapshots()
 {
     ResetWorld(lobbyRoom->roundId);
     loadingStartTick = currentTick;
+    roundStartTick = 0;
 
     for (std::size_t slot = 0;
         slot < lobbyRoom->members.size();
@@ -1387,9 +1475,11 @@ void ServerNetwork::StartRoundSnapshots()
 
         session->visualValid = false;
         session->visualTick = 0;
+        session->deathReason = Wire::DeathReason::None;
 
         session->inputSeq = 0;
         session->nextMoveTick = 0;
+        session->boostShortCooldownNext = true;
         session->status = Wire::MoveStatus::Idle;
 
         session->checkBanana = false;
@@ -1437,7 +1527,8 @@ void ServerNetwork::SendStart(std::uint32_t tick)
 
         RoundController(*lobbyRoom, world).StartRecordClock(currentTick);
     }
-    std::vector<std::uint8_t> packet(19 + 13 * 3, 0);
+    roundStartTick = lobbyRoom->roundStartTick;
+    std::vector<std::uint8_t> packet(19 + 17 * 3, 0);
 
     packet[3] = Wire::Start;
     Wire::Write32(packet.data() + 12, tick);
@@ -1458,13 +1549,17 @@ void ServerNetwork::SendStart(std::uint32_t tick)
         }
 
         auto* record =
-            packet.data() + 19 + slot * 13;
+            packet.data() + 19 + slot * 17;
 
         Wire::Write32(record, session->id);
         record[4] = static_cast<std::uint8_t>(slot);
 
         Wire::WriteFloat(record + 5, session->x);
         Wire::WriteFloat(record + 9, session->z);
+        record[13] = static_cast<std::uint8_t>(session->characterId);
+        record[14] = static_cast<std::uint8_t>(session->accessories.head);
+        record[15] = static_cast<std::uint8_t>(session->accessories.back);
+        record[16] = static_cast<std::uint8_t>(session->accessories.face);
     }
 
     for (const auto id : lobbyRoom->members) {
@@ -1517,17 +1612,25 @@ void ServerNetwork::PublishPlayers(std::uint32_t tick)
             currentTick - session->visualTick <= Wire::TickRate;
 
         Wire::WriteFloat(
-            record + 17,
+            record + 26,
             freshVisual ? session->visualX : session->x);
 
         Wire::WriteFloat(
-            record + 21,
+            record + 30,
             freshVisual ? session->visualY : 0.5f);
 
         Wire::WriteFloat(
-            record + 25,
+            record + 34,
             freshVisual ? session->visualZ : session->z);
 
+        const auto* effects = items.GetPlayerEffects(session->id);
+        Wire::Write32(record + 17,
+            effects ? effects->shieldRemainingMs : 0);
+        record[21] = static_cast<std::uint8_t>(session->deathReason);
+        record[22] = static_cast<std::uint8_t>(session->characterId);
+        record[23] = static_cast<std::uint8_t>(session->accessories.head);
+        record[24] = static_cast<std::uint8_t>(session->accessories.back);
+        record[25] = static_cast<std::uint8_t>(session->accessories.face);
         ++count;
     }
 
@@ -2101,6 +2204,7 @@ void ServerNetwork::ResetWorld(std::uint32_t roundId)
 {
     world.Reset(roundId);
     items.ResetRound();
+    pendingGroundItems.clear();
 
     std::mt19937 rng(std::random_device{}());
 
@@ -2148,7 +2252,7 @@ void ServerNetwork::ResetWorld(std::uint32_t roundId)
 
     for (std::size_t i = 0; i < count; ++i) {
         const auto kind = static_cast<ItemKind>(
-            std::uniform_int_distribution<int>(1, 4)(rng));
+            std::uniform_int_distribution<int>(1, 5)(rng));
 
         items.AddGroundItem({
             static_cast<ObjectId>(i + 1),
@@ -2164,6 +2268,79 @@ void ServerNetwork::ResetWorld(std::uint32_t roundId)
     for (std::size_t i = 0; i < sessionCount; ++i) {
         if (IsRoundMember(sessions[i].id)) {
             items.AddPlayer(sessions[i].id);
+        }
+    }
+}
+
+void ServerNetwork::QueueItemsForNewLanes(
+    const std::vector<WorldLaneData>& lanes)
+{
+    for (const auto& lane : lanes) {
+        if (lane.terrain != 0 || lane.z >= -2 ||
+            pendingGroundItems.size() >= 512 ||
+            std::uniform_int_distribution<int>(0, 1)(itemSpawnRng) == 0)
+        {
+            continue;
+        }
+
+        std::vector<std::int32_t> freeX;
+        for (std::int32_t x = -6; x <= 6; ++x) {
+            if ((lane.treeMask & (1u << (x + 15))) == 0) {
+                freeX.push_back(x);
+            }
+        }
+        if (freeX.empty()) {
+            continue;
+        }
+
+        const auto x = freeX[
+            std::uniform_int_distribution<std::size_t>(
+                0, freeX.size() - 1)(itemSpawnRng)];
+        const auto kind = static_cast<ItemKind>(
+            std::uniform_int_distribution<int>(1, 5)(itemSpawnRng));
+        pendingGroundItems.push_back({0, kind, x, lane.z});
+    }
+}
+
+void ServerNetwork::PublishPendingItems()
+{
+    while (!pendingGroundItems.empty() &&
+        items.GetGroundItems().size() < 512)
+    {
+        for (std::size_t i = 0; i < sessionCount; ++i) {
+            const auto& session = sessions[i];
+            if (IsRoundMember(session.id) &&
+                (session.itemSnapshotPending ||
+                    session.sendBuffer.size() +
+                    Wire::ItemSpawnedSize + Wire::StateSize > 16384))
+            {
+                return;
+            }
+        }
+
+        while (nextSpawnItemId != 0 &&
+            (items.GetGroundItems().count(nextSpawnItemId) ||
+                items.GetBananaTraps().count(nextSpawnItemId)))
+        {
+            ++nextSpawnItemId;
+        }
+        if (nextSpawnItemId == 0) {
+            return;
+        }
+
+        GroundItem item = pendingGroundItems.front();
+        item.id = nextSpawnItemId;
+        if (!items.AddGroundItem(item)) {
+            pendingGroundItems.pop_front();
+            continue;
+        }
+        ++nextSpawnItemId;
+        pendingGroundItems.pop_front();
+
+        for (std::size_t i = 0; i < sessionCount; ++i) {
+            if (IsRoundMember(sessions[i].id)) {
+                QueueItemSpawned(sessions[i], item);
+            }
         }
     }
 }
@@ -2572,7 +2749,7 @@ bool ServerNetwork::HandleItemRequest(
         if (Wire::ReadRoundId(p) == s.roundId &&
             world.IsAlive(s.id) &&
             p[12] >= 1 &&
-            p[12] <= 4 &&
+            p[12] <= 5 &&
             nextSpawnItemId != 0 &&
             items.GetGroundItems().size() < 512)
         {
@@ -2647,8 +2824,6 @@ bool ServerNetwork::HandleItemRequest(
                 if (IsRoundMember(sessions[i].id)) {
                     players.push_back({
                         sessions[i].id,
-                        static_cast<std::int32_t>(
-                            std::round(sessions[i].z * 1000)),
                         world.IsAlive(sessions[i].id)
                         });
                 }
@@ -2658,11 +2833,13 @@ bool ServerNetwork::HandleItemRequest(
 
             const auto kind = inventory ? inventory->slots[inventory->selectedSlot] : ItemKind::Empty;
 
-            const auto target = items.SelectAttackTarget(s.id, players);
-
             const bool needsTarget =
                 kind == ItemKind::ReverseControls ||
                 kind == ItemKind::Blackout;
+
+            const auto target = needsTarget
+                ? items.SelectAttackTarget(s.id, players, attackTargetRng)
+                : 0;
 
             TransportSession* targetSession = nullptr;
 
@@ -2685,8 +2862,8 @@ bool ServerNetwork::HandleItemRequest(
                     Wire::ItemEffectSize +
                     Wire::StateSize <= 16384);
 
-            const bool shieldReady =
-                kind != ItemKind::Shield ||
+            const bool selfEffectReady =
+                (kind != ItemKind::Shield && kind != ItemKind::DashMushroom) ||
                 (!s.itemSnapshotPending &&
                     s.sendBuffer.size() +
                     Wire::InventoryStateSize +
@@ -2704,7 +2881,7 @@ bool ServerNetwork::HandleItemRequest(
             const bool accepted =
                 world.IsAlive(s.id) &&
                 targetReady &&
-                shieldReady &&
+                selfEffectReady &&
                 items.UseSelectedItem(
                     s.id,
                     static_cast<std::int32_t>(
@@ -2733,7 +2910,7 @@ bool ServerNetwork::HandleItemRequest(
             }
 
             if (accepted &&
-                kind == ItemKind::Shield &&
+                (kind == ItemKind::Shield || kind == ItemKind::DashMushroom) &&
                 !QueueItemEffect(
                     s,
                     kind,

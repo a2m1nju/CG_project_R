@@ -37,6 +37,12 @@ namespace Wire {
     constexpr std::size_t RematchStateSize =
         HeaderSize + 1 + RematchVoteSize * 3;
 
+    enum class DeathReason : std::uint8_t {
+        None = 0,
+        Chase = 1,
+        Other = 2
+    };
+
     // 기존 이동 메시지
     constexpr std::uint8_t State = 10;
     constexpr std::uint8_t WorldPosition = 11;
@@ -60,8 +66,8 @@ namespace Wire {
     constexpr std::uint8_t VisualPose = 64;
     constexpr std::size_t VisualPoseSize = 24;
 
-    // ID·판정 좌표·회전·생존 여부 + 표시용 XYZ
-    constexpr std::size_t PlayerStateRecordSize = 29;
+    // ID, position, rotation, alive, effects/appearance, visual XYZ (26 + 12).
+    constexpr std::size_t PlayerStateRecordSize = 38;
 
 
     constexpr std::size_t WorldLaneSize = 33;
@@ -103,6 +109,8 @@ namespace Wire {
     constexpr std::uint32_t TickRate = 30;
     constexpr std::uint64_t RematchTimeoutTicks = 30ull * TickRate;
     constexpr std::uint32_t MoveCooldownTicks = 3;
+    constexpr std::uint32_t BoostMoveCooldownShortTicks = 1;
+    constexpr std::uint32_t BoostMoveCooldownLongTicks = 2;
 
     enum class MoveStatus : std::uint8_t {
         Idle,
@@ -165,6 +173,7 @@ namespace LobbyWire {
     constexpr std::uint8_t QueueState = 3;
     constexpr std::uint8_t ReadyLobbyState = 4;
     constexpr std::uint8_t Ready = 5;
+    constexpr std::uint8_t CharacterSelection = 6;
     constexpr std::uint8_t Leave = 17;
     constexpr std::uint8_t RoomClose = 18;
     constexpr std::uint8_t Error = 21;

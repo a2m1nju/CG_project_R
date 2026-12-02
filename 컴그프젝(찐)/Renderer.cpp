@@ -4,6 +4,12 @@
 #include "ClientNetwork.h"
 #include "GameViewport.h"
 #include "ResultUI.h"
+#include "Input.h"
+#include "CharacterModels.h"
+#include "Texture.h"
+#include "BananaMesh.h"
+
+#include <cmath>
 
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
@@ -57,6 +63,57 @@ void drawChicken(GLuint shader, glm::mat4 baseModel) {
 	drawPart(shader, baseModel, glm::vec3(0.0f, -0.1f, 0.35f), glm::vec3(0.3f, 0.3f, 0.1f), white);
 }
 
+
+// 기존 매 모델에 날갯짓을 더해 화면 추격 사망 연출에만 사용한다.
+static void drawBird(GLuint shader, const glm::mat4& baseModel, float seconds) {
+    const glm::vec3 brown(0.4f, 0.2f, 0.0f);
+    const glm::vec3 white(0.9f, 0.9f, 0.9f);
+    const glm::vec3 yellow(1.0f, 0.8f, 0.0f);
+    drawPart(shader, baseModel, glm::vec3(0.0f), glm::vec3(1.0f, 0.5f, 0.6f), brown);
+    drawPart(shader, baseModel, glm::vec3(0.5f, 0.15f, 0.0f), glm::vec3(0.4f), white);
+    drawPart(shader, baseModel, glm::vec3(0.7f, 0.15f, 0.0f), glm::vec3(0.2f, 0.1f, 0.1f), yellow);
+    drawPart(shader, baseModel, glm::vec3(-0.55f, 0.0f, 0.0f), glm::vec3(0.3f, 0.2f, 0.6f), brown);
+
+    const float flap = std::sin(seconds * 19.0f) * 28.0f;
+    for (int side : { -1, 1 }) {
+        glm::mat4 wing = glm::translate(baseModel, glm::vec3(0.0f, 0.12f, side * 0.35f));
+        wing = glm::rotate(wing, glm::radians(side * flap), glm::vec3(1.0f, 0.0f, 0.0f));
+        drawPart(shader, wing, glm::vec3(0.0f, 0.0f, side * 0.62f),
+                 glm::vec3(0.15f, 0.1f, 1.2f), brown);
+        drawPart(shader, baseModel, glm::vec3(0.15f, -0.32f, side * 0.28f),
+                 glm::vec3(0.08f, 0.36f, 0.08f), yellow);
+    }
+}
+
+static float birdFlightProgress(const BirdCarryAnimation& animation) {
+    return glm::clamp((animation.elapsedSeconds - 0.85f) /
+                      (BirdCarryDurationSeconds - 0.85f), 0.0f, 1.0f);
+}
+
+static void drawBirdCarry(GLuint shader, const BirdCarryAnimation& animation, CharacterId characterId, AccessoryLoadout accessories) {
+    if (!animation.active) return;
+    const float seconds = glm::clamp(animation.elapsedSeconds, 0.0f,
+                                     BirdCarryDurationSeconds);
+    const float approach = glm::clamp(seconds / 0.55f, 0.0f, 1.0f);
+    const float pickup = glm::clamp((seconds - 0.55f) / 0.30f, 0.0f, 1.0f);
+    const float lift = birdFlightProgress(animation);
+    // 이 게임의 진행 방향은 Z축 음의 방향이다.
+    const glm::vec3 birdPosition = animation.origin + glm::vec3(
+        0.0f, 4.8f - 3.8f * approach + 5.5f * lift,
+        3.0f * (1.0f - approach) - 12.0f * lift);
+    const glm::vec3 chickenPosition = animation.origin + glm::vec3(
+        0.0f, 0.6f * pickup + 5.5f * lift, -12.0f * lift);
+
+    glm::mat4 birdModel = glm::translate(glm::mat4(1.0f), birdPosition);
+    birdModel = glm::rotate(birdModel, glm::radians(90.0f),
+                            glm::vec3(0.0f, 1.0f, 0.0f));
+    birdModel = glm::scale(birdModel, glm::vec3(1.35f));
+    drawBird(shader, birdModel, seconds);
+    glm::mat4 chickenModel = glm::translate(glm::mat4(1.0f), chickenPosition);
+    chickenModel = glm::scale(chickenModel, glm::vec3(0.7f));
+    drawCharacter(shader, chickenModel, characterId, accessories.head, accessories.back, accessories.face);
+}
+
 void drawShieldModel(GLuint shader, glm::mat4 baseModel) {
 	// 1. 방패 테두리/판 (은색/회색)
 	drawPart(shader, baseModel, glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.6f, 0.7f, 0.1f), glm::vec3(0.7f, 0.7f, 0.8f));
@@ -82,7 +139,6 @@ void drawTree(int x, int z, GLuint shader) {
 
 	const SeasonColors& colors = seasonThemes[getSeasonByZ(z)];
 	glm::mat4 model;
-	//glm::mat4 MVP;
 
 	// 1. 나무 기둥
 	for (int i = 0; i < 1; ++i) {
@@ -248,7 +304,17 @@ void drawTrain(const Train& train, GLuint shader) {
 	model = glm::scale(model, glm::vec3(15.0f, 1.8f, 0.9f));
 
 	glUniformMatrix4fv(glGetUniformLocation(shader, "model"), 1, GL_FALSE, glm::value_ptr(model));
-	if (shader == shaderProgramID) glVertexAttrib3f(1, 0.8f, 0.1f, 0.1f);
+	if (shader == shaderProgramID) {
+        glm::vec3 bodyColor(0.8f, 0.1f, 0.1f);
+        if (train.rainbow) {
+            const float phase = glutGet(GLUT_ELAPSED_TIME) * 0.002f;
+            bodyColor = glm::vec3(
+                0.55f + 0.45f * std::sin(phase),
+                0.55f + 0.45f * std::sin(phase + 2.094395f),
+                0.55f + 0.45f * std::sin(phase + 4.188790f));
+        }
+        glVertexAttrib3f(1, bodyColor.r, bodyColor.g, bodyColor.b);
+    }
 	glDrawArrays(GL_TRIANGLES, 0, 36);
 
 	// 기차 창문
@@ -264,7 +330,7 @@ void drawTrain(const Train& train, GLuint shader) {
 // 통나무 그리기
 void drawLog(const Log& logObj, GLuint shader) {
 	glm::mat4 model = glm::mat4(1.0f);
-	model = glm::translate(model, glm::vec3(logObj.x, 0.45f, logObj.z));
+	model = glm::translate(model, glm::vec3(logObj.x, 0.05f, logObj.z));
 
 	glm::vec3 scale = glm::vec3(logObj.width, 0.3f, 0.8f);
 
@@ -310,14 +376,19 @@ void drawItem(const Item& item, GLuint shader) {
         drawPart(shader, model, glm::vec3(0.0f, 0.0f, 0.4f), glm::vec3(0.45f, 0.45f, 0.08f), glm::vec3(0.05f, 0.02f, 0.1f));
     }
     else if (item.type == ITEM_BANANA) {
-        const glm::vec3 yellow(1.0f, 0.85f, 0.05f);
-        drawPart(shader, model, glm::vec3(-0.25f, 0.0f, 0.0f), glm::vec3(0.2f, 0.25f, 0.3f), yellow);
-        drawPart(shader, model, glm::vec3(0.0f, -0.1f, 0.0f), glm::vec3(0.35f, 0.2f, 0.3f), yellow);
-        drawPart(shader, model, glm::vec3(0.3f, 0.0f, 0.0f), glm::vec3(0.2f, 0.25f, 0.3f), yellow);
+        BananaMesh::Draw(shader, model);
     }
     else if (item.type == ITEM_SHIELD) {
         model = glm::scale(model, glm::vec3(1.2f));
         drawShieldModel(shader, model);
+    }
+    else if (item.type == ITEM_DASH_MUSHROOM) {
+        drawPart(shader, model, glm::vec3(0.0f, -0.18f, 0.0f),
+            glm::vec3(0.22f, 0.36f, 0.22f), glm::vec3(0.94f, 0.88f, 0.68f));
+        drawPart(shader, model, glm::vec3(0.0f, 0.12f, 0.0f),
+            glm::vec3(0.72f, 0.34f, 0.72f), glm::vec3(0.92f, 0.15f, 0.12f));
+        drawPart(shader, model, glm::vec3(0.0f, 0.30f, 0.0f),
+            glm::vec3(0.24f, 0.03f, 0.24f), glm::vec3(1.0f));
     }
 
 }
@@ -336,6 +407,221 @@ void drawParticles(GLuint shader) {
 		}
 		glDrawArrays(GL_TRIANGLES, 0, 36);
 	}
+}
+
+static glm::vec3 RemotePlayerPosition(const RemotePlayerView& player) {
+    const auto position = player.GetRenderPosition();
+    return glm::vec3(position[0], position[1], position[2]);
+}
+
+
+struct OffscreenPlayerMarker {
+    CharacterId character;
+    AccessoryLoadout accessories;
+    glm::vec2 circle;
+    glm::vec2 direction;
+};
+
+static void beginIndicator2D(GLint& previousMatrixMode) {
+    glGetIntegerv(GL_MATRIX_MODE, &previousMatrixMode);
+    glUseProgram(0);
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glEnable(GL_TEXTURE_2D);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_LIGHTING);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+    glLoadIdentity();
+    gluOrtho2D(0, 1280, 0, 960);
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+}
+
+static void endIndicator2D(GLint previousMatrixMode) {
+    glMatrixMode(GL_MODELVIEW);
+    glPopMatrix();
+    glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+    glMatrixMode(previousMatrixMode);
+}
+
+static void drawOffscreenPlayerIndicators(const glm::mat4& projection,
+                                          const glm::mat4& view,
+                                          const GameViewport& viewport) {
+    if (!activeClientNetwork || isGameOver || localBirdCarry.active) return;
+
+    constexpr float markerSize = 180.0f;
+    constexpr float edgeInset = 105.0f;
+    std::vector<OffscreenPlayerMarker> markers;
+    for (const auto& player : activeClientNetwork->GetPlayers()) {
+        if (player.id == activeClientNetwork->GetMyPlayerId() || !player.alive)
+            continue;
+
+        const glm::vec3 position = RemotePlayerPosition(player);
+        const glm::vec4 clip = projection * view *
+            glm::vec4(position + glm::vec3(0.0f, 0.20f, 0.0f), 1.0f);
+        if (clip.w > 0.0f &&
+            std::abs(clip.x) <= clip.w * 1.05f &&
+            std::abs(clip.y) <= clip.w * 1.05f)
+            continue;
+
+        glm::vec2 direction(clip.x, clip.y);
+        if (glm::length(direction) < 0.0001f)
+            direction = glm::vec2(0.0f, -1.0f);
+        else
+            direction = glm::normalize(direction);
+        const float distanceX = std::abs(direction.x) > 0.0001f
+            ? (640.0f - edgeInset) / std::abs(direction.x) : 1000000.0f;
+        const float distanceY = std::abs(direction.y) > 0.0001f
+            ? (480.0f - edgeInset) / std::abs(direction.y) : 1000000.0f;
+        const float distance = (std::min)(distanceX, distanceY);
+        markers.push_back({player.characterId, player.accessories,
+            glm::vec2(640.0f, 480.0f) + direction * distance, direction});
+    }
+    if (markers.empty()) return;
+
+    if (markers.size() == 2 &&
+        glm::length(markers[0].circle - markers[1].circle) < 120.0f) {
+        const glm::vec2 tangent(-markers[0].direction.y,
+                                 markers[0].direction.x);
+        markers[0].circle = glm::clamp(markers[0].circle - tangent * 55.0f,
+            glm::vec2(edgeInset), glm::vec2(1280.0f - edgeInset, 960.0f - edgeInset));
+        markers[1].circle = glm::clamp(markers[1].circle + tangent * 55.0f,
+            glm::vec2(edgeInset), glm::vec2(1280.0f - edgeInset, 960.0f - edgeInset));
+    }
+
+    glPushAttrib(GL_CURRENT_BIT | GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT |
+        GL_DEPTH_BUFFER_BIT | GL_TEXTURE_BIT | GL_VIEWPORT_BIT);
+    static GLuint indicatorTexture = 0;
+    if (indicatorTexture == 0) {
+        loadTexture("assets/offscreen_player_indicator.png", &indicatorTexture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+
+    // 캐릭터를 불투명한 초상화로 그린 뒤 원형으로 잘라 표시한다.
+    static GLuint portraitFramebuffer = 0;
+    static GLuint portraitTexture = 0;
+    static GLuint portraitDepth = 0;
+    static bool portraitReady = false;
+    GLint previousFramebuffer = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFramebuffer);
+    glActiveTexture(GL_TEXTURE0);
+
+    if (portraitFramebuffer == 0) {
+        glGenFramebuffers(1, &portraitFramebuffer);
+        glGenTextures(1, &portraitTexture);
+        glBindTexture(GL_TEXTURE_2D, portraitTexture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 128, 128, 0,
+            GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glGenRenderbuffers(1, &portraitDepth);
+        glBindRenderbuffer(GL_RENDERBUFFER, portraitDepth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, 128, 128);
+        glBindFramebuffer(GL_FRAMEBUFFER, portraitFramebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+            GL_TEXTURE_2D, portraitTexture, 0);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+            GL_RENDERBUFFER, portraitDepth);
+        portraitReady = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        glBindFramebuffer(GL_FRAMEBUFFER, previousFramebuffer);
+    }
+    if (!portraitReady) {
+        glPopAttrib();
+        return;
+    }
+
+    const glm::mat4 portraitProjection =
+        glm::perspective(glm::radians(38.0f), 1.0f, 0.1f, 10.0f);
+    const glm::mat4 portraitView = glm::lookAt(
+        glm::vec3(0.55f, 0.70f, -2.5f), glm::vec3(0.0f, 0.10f, 0.0f),
+        glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::mat4 noShadow = glm::translate(glm::mat4(1.0f),
+        glm::vec3(0.0f, 0.0f, 4.0f));
+    const float portraitRadius = markerSize * 74.0f / 512.0f;
+    GLint previousMatrixMode = GL_MODELVIEW;
+    glUseProgram(shaderProgramID);
+    glBindVertexArray(vao);
+    glDisableVertexAttribArray(1);
+    glUniformMatrix4fv(glGetUniformLocation(shaderProgramID, "projection"),
+        1, GL_FALSE, glm::value_ptr(portraitProjection));
+    glUniformMatrix4fv(glGetUniformLocation(shaderProgramID, "view"),
+        1, GL_FALSE, glm::value_ptr(portraitView));
+    glUniformMatrix4fv(glGetUniformLocation(shaderProgramID, "lightSpaceMatrix"),
+        1, GL_FALSE, glm::value_ptr(noShadow));
+    glUniform3f(glGetUniformLocation(shaderProgramID, "lightPos"),
+        1.0f, 3.0f, -3.0f);
+    glUniform1i(glGetUniformLocation(shaderProgramID, "useTexture"), 0);
+    glUniform1i(glGetUniformLocation(shaderProgramID, "enableSpotlight"), 0);
+    glUniform1i(glGetUniformLocation(shaderProgramID, "isGlitch"), 0);
+    for (const auto& marker : markers) {
+        glBindFramebuffer(GL_FRAMEBUFFER, portraitFramebuffer);
+        glViewport(0, 0, 128, 128);
+        glDisable(GL_SCISSOR_TEST);
+        glDepthMask(GL_TRUE);
+        glClearColor(0.04f, 0.08f, 0.13f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glUseProgram(shaderProgramID);
+        glBindVertexArray(vao);
+        glDisable(GL_BLEND);
+        glDisable(GL_CULL_FACE);
+        glEnable(GL_DEPTH_TEST);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        drawCharacter(shaderProgramID, glm::mat4(1.0f), marker.character,
+            marker.accessories.head, marker.accessories.back,
+            marker.accessories.face);
+
+        glBindFramebuffer(GL_FRAMEBUFFER, previousFramebuffer);
+        glViewport(viewport.x, viewport.y, viewport.width, viewport.height);
+        beginIndicator2D(previousMatrixMode);
+        glBindTexture(GL_TEXTURE_2D, portraitTexture);
+        glBegin(GL_TRIANGLE_FAN);
+        glTexCoord2f(0.5f, 0.5f);
+        glVertex2f(marker.circle.x, marker.circle.y);
+        for (int i = 0; i <= 48; ++i) {
+            const float angle = glm::radians(i * 360.0f / 48.0f);
+            const float x = std::cos(angle);
+            const float y = std::sin(angle);
+            glTexCoord2f(0.5f + 0.5f * x, 0.5f + 0.5f * y);
+            glVertex2f(marker.circle.x + portraitRadius * x,
+                       marker.circle.y + portraitRadius * y);
+        }
+        glEnd();
+        endIndicator2D(previousMatrixMode);
+    }
+
+    beginIndicator2D(previousMatrixMode);
+    glBindTexture(GL_TEXTURE_2D, indicatorTexture);
+    const float halfSize = markerSize * 0.5f;
+    for (const auto& marker : markers) {
+        const glm::vec2 imageCenter = marker.circle +
+            marker.direction * (markerSize * 74.0f / 512.0f);
+        const float angle = glm::degrees(
+            std::atan2(-marker.direction.x, marker.direction.y));
+        glPushMatrix();
+        glTranslatef(imageCenter.x, imageCenter.y, 0.0f);
+        glRotatef(angle, 0.0f, 0.0f, 1.0f);
+        glBegin(GL_QUADS);
+        glTexCoord2f(0.0f, 0.0f); glVertex2f(-halfSize, -halfSize);
+        glTexCoord2f(1.0f, 0.0f); glVertex2f( halfSize, -halfSize);
+        glTexCoord2f(1.0f, 1.0f); glVertex2f( halfSize,  halfSize);
+        glTexCoord2f(0.0f, 1.0f); glVertex2f(-halfSize,  halfSize);
+        glEnd();
+        glPopMatrix();
+    }
+    endIndicator2D(previousMatrixMode);
+    glPopAttrib();
 }
 
 void renderObjects(GLuint shader, const glm::mat4& pvMatrix)
@@ -504,46 +790,37 @@ void renderObjects(GLuint shader, const glm::mat4& pvMatrix)
 				}
 			}
 
-	if (!isGameOver) {
-		// 플레이어 (닭)
-		glm::mat4 pModel = glm::translate(glm::mat4(1.0f), playerPos);
-		pModel = glm::rotate(pModel, glm::radians(playerRotation), glm::vec3(0.0f, 1.0f, 0.0f));
-		float scale = 0.7f;
-		pModel = glm::scale(pModel, glm::vec3(scale));
+    if (shader == shaderProgramID) glUniform1i(useTexLoc, 0);
 
-		drawChicken(shader, pModel);
-	}
-	if (activeClientNetwork) {
-		for (const auto& player :
-			activeClientNetwork->GetPlayers())
-		{
-			if (player.id ==
-				activeClientNetwork->GetMyPlayerId() ||
-				!player.alive)
-			{
-				continue;
-			}
-			const auto position = player.GetRenderPosition();
+    const CharacterId myCharacter = activeClientNetwork
+        ? activeClientNetwork->GetMyCharacterId() : CharacterId::Chicken;
+    const AccessoryLoadout myAccessories = activeClientNetwork
+        ? activeClientNetwork->GetMyAccessories() : AccessoryLoadout{};
+    if (localBirdCarry.active) {
+        drawBirdCarry(shader, localBirdCarry, myCharacter, myAccessories);
+    } else if (!isGameOver) {
+        glm::mat4 model = glm::translate(glm::mat4(1.0f), playerPos);
+        model = glm::rotate(model, glm::radians(playerRotation),
+                            glm::vec3(0.0f, 1.0f, 0.0f));
+        model = glm::scale(model, glm::vec3(0.7f));
+        drawCharacter(shader, model, myCharacter, myAccessories.head, myAccessories.back, myAccessories.face);
+    }
 
-			glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(
-					position[0],
-					position[1],
-					position[2]));
-
-			model = glm::rotate(model,
-				glm::radians(player.rotation),
-				glm::vec3(0.0f, 1.0f, 0.0f));
-
-			model = glm::scale(model, glm::vec3(0.7f));
-
-			drawChicken(shader, model);
-		}
-	}
+    if (activeClientNetwork) {
+        for (const auto& player : activeClientNetwork->GetPlayers()) {
+            if (player.id == activeClientNetwork->GetMyPlayerId() || !player.alive)
+                continue;
+            glm::mat4 model = glm::translate(glm::mat4(1.0f),
+                                             RemotePlayerPosition(player));
+            model = glm::rotate(model, glm::radians(player.rotation),
+                                glm::vec3(0.0f, 1.0f, 0.0f));
+            model = glm::scale(model, glm::vec3(0.7f));
+            drawCharacter(shader, model, player.characterId, player.accessories.head, player.accessories.back, player.accessories.face);
+        }
+    }
 }
 
-static void drawShieldAura(const glm::mat4& projection, const glm::mat4& view) {
-    const auto* effects = localItems.GetPlayerEffects(1);
-    if (isGameOver || !effects || effects->shieldRemainingMs == 0) return;
+static void drawShieldAuraAt(const glm::mat4& projection, const glm::mat4& view, const glm::vec3& position) {
 
     GLint previousMatrixMode = GL_MODELVIEW;
     glGetIntegerv(GL_MATRIX_MODE, &previousMatrixMode);
@@ -563,7 +840,7 @@ static void drawShieldAura(const glm::mat4& projection, const glm::mat4& view) {
     glMatrixMode(GL_MODELVIEW);
     glPushMatrix();
     glLoadMatrixf(glm::value_ptr(view));
-    glTranslatef(playerPos.x, playerPos.y + 0.05f, playerPos.z);
+    glTranslatef(position.x, position.y + 0.05f, position.z);
     const float spinDegrees = std::fmod(
         static_cast<float>(glutGet(GLUT_ELAPSED_TIME)) * 0.045f, 360.0f);
     glRotatef(20.0f, 1.0f, 0.0f, 0.0f);
@@ -575,7 +852,7 @@ static void drawShieldAura(const glm::mat4& projection, const glm::mat4& view) {
     constexpr float kPi = 3.14159265f;
     constexpr float kTau = 2.0f * kPi;
 
-    // Draw a transparent shell without hiding the character inside it.
+    // 안쪽 캐릭터가 보이도록 투명한 보호막을 그린다.
     for (int band = 0; band < kLatitudeBands; ++band) {
         const float lower = -0.5f * kPi + kPi * band / kLatitudeBands;
         const float upper = -0.5f * kPi + kPi * (band + 1) / kLatitudeBands;
@@ -635,7 +912,7 @@ static void drawInventorySlots() {
     constexpr int kSlotTop = 105;
     constexpr int kBorder = 6;
 
-    // Draw the two HUD boxes in screen coordinates.
+    // 화면 좌표를 기준으로 두 개의 아이템 칸을 그린다.
     glUseProgram(0);
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -700,7 +977,7 @@ static void drawInventorySlots() {
     glMatrixMode(GL_MODELVIEW);
     glPopMatrix();
 
-    // Render the same 3D models used by world items into each occupied box.
+    // 차 있는 칸에는 월드 아이템과 같은 3D 모델을 그린다.
     glUseProgram(shaderProgramID);
     glBindVertexArray(vao);
     glEnable(GL_DEPTH_TEST);
@@ -730,6 +1007,7 @@ static void drawInventorySlots() {
         glClear(GL_DEPTH_BUFFER_BIT);
         Item icon{};
         icon.type = inventory->slots[slot] == ItemKind::Shield ? ITEM_SHIELD
+            : inventory->slots[slot] == ItemKind::DashMushroom ? ITEM_DASH_MUSHROOM
             : static_cast<ItemType>(ITEM_REVERSE + static_cast<int>(inventory->slots[slot]) - 1);
         drawItem(icon, shaderProgramID);
     }
@@ -958,7 +1236,13 @@ static void drawMenuScreen()
             (std::max)(1, viewport.pixels(260.0f)),
             (std::max)(1, viewport.pixels(300.0f)));
 
-		drawChicken(shaderProgramID, glm::mat4(1.0f));
+		glm::mat4 previewModel(1.0f);
+		if (lobby->members[i].id == activeClientNetwork->GetMyPlayerId())
+			previewModel = glm::rotate(previewModel, glm::radians(GetLobbyPreviewAngle()),
+				glm::vec3(0.0f, 1.0f, 0.0f));
+		drawCharacter(shaderProgramID, previewModel, lobby->members[i].characterId,
+            lobby->members[i].accessories.head, lobby->members[i].accessories.back,
+            lobby->members[i].accessories.face);
 	}
 
 	// 글자는 창 전체를 기준으로 표시
@@ -986,31 +1270,64 @@ static void drawMenuScreen()
 
 		drawMenuText(
 			320.0f + i * 320.0f,
-			720.0f,
+			700.0f,
 			member.ready ? "READY" : "NOT READY",
 			0.45f);
+		const char* names[] = { "CHICKEN", "RABBIT", "CAT", "DOG", "BEAR", "PANDA", "TINO", "MONOKUMA", "KORILAKKUMA", "KUROMI", "SANS" };
+		const unsigned id = static_cast<unsigned>(member.characterId);
+		drawMenuText(320.0f + i * 320.0f, 730.0f,
+			names[id < CharacterCount ? id : 0], 0.45f);
+		if (member.id == activeClientNetwork->GetMyPlayerId()) {
+			drawMenuText(320.0f + i * 320.0f, 595.0f, "DRAG TO ROTATE", 0.32f);
+			const char* headNames[] = { "HEAD: NONE", "HEAD: RIBBON", "HEAD: CROWN",
+				"HEAD: HAT", "HEAD: HALO", "HEAD: HORNS", "HEAD: FLOWER" };
+			const char* backNames[] = { "BACK: NONE", "BACK: BACKPACK",
+				"BACK: ANGEL WINGS", "BACK: DEVIL WINGS" };
+			const char* faceNames[] = { "FACE: NONE", "FACE: GLASSES", "FACE: SUNGLASSES" };
+			const auto head = static_cast<unsigned>(member.accessories.head);
+			const auto back = static_cast<unsigned>(member.accessories.back);
+			const auto face = static_cast<unsigned>(member.accessories.face);
+			const float centerX = 320.0f + i * 320.0f;
+			drawMenuText(centerX, 760.0f, headNames[head < HeadAccessoryCount ? head : 0], 0.38f);
+			drawMenuText(centerX, 795.0f, backNames[back < BackAccessoryCount ? back : 0], 0.38f);
+			drawMenuText(centerX, 830.0f, faceNames[face < FaceAccessoryCount ? face : 0], 0.38f);
+			if (lobby->stage == LobbyStage::Ready && !member.ready &&
+				!lobby->readyPending && !lobby->leaving &&
+				!activeClientNetwork->IsCharacterSelectionPending()) {
+				drawMenuButton(centerX - 125.0f, 740.0f, 34.0f, 38.0f, "<");
+				drawMenuButton(centerX + 91.0f, 740.0f, 34.0f, 38.0f, ">");
+				drawMenuButton(centerX - 125.0f, 775.0f, 34.0f, 38.0f, "<");
+				drawMenuButton(centerX + 91.0f, 775.0f, 34.0f, 38.0f, ">");
+				if (member.characterId != CharacterId::Chicken) {
+					drawMenuButton(centerX - 125.0f, 810.0f, 34.0f, 38.0f, "<");
+					drawMenuButton(centerX + 91.0f, 810.0f, 34.0f, 38.0f, ">");
+				}
+			}
+		}
+		if (member.id == activeClientNetwork->GetMyPlayerId() &&
+			lobby->stage == LobbyStage::Ready && !member.ready &&
+			!lobby->readyPending && !lobby->leaving &&
+			!activeClientNetwork->IsCharacterSelectionPending()) {
+			const float centerX = 320.0f + i * 320.0f;
+			drawMenuButton(centerX - 195.0f, 485.0f, 55.0f, 70.0f, "<");
+			drawMenuButton(centerX + 140.0f, 485.0f, 55.0f, 70.0f, ">");
+		}
 	}
 	if (lobby->stage == LobbyStage::Loading) {
 		return;
 	}
 	const char* readyLabel = activeClientNetwork->IsMyLobbyReady() ? "CANCEL READY" : "READY";
 
-	if (lobby->readyPending) {
+	if (lobby->readyPending || activeClientNetwork->IsCharacterSelectionPending()) {
 		readyLabel = "WAITING...";
 	}
 
 	if (lobby->leaving) {
 		readyLabel = "LEAVING...";
 	}
-	drawMenuButton(
-		460.0f, 780.0f,
-		360.0f, 90.0f,
-		readyLabel);
+	drawMenuButton(460.0f, 865.0f, 360.0f, 80.0f, readyLabel);
 
-	drawMenuButton(
-		1000.0f, 820.0f,
-		200.0f, 70.0f,
-		"BACK");
+	drawMenuButton(1000.0f, 875.0f, 200.0f, 60.0f, "BACK");
 }
 
 static glm::vec4 measureTextBounds(const char* text)
@@ -1091,6 +1408,7 @@ static void renderCenteredMessage(float centerY, const char* text)
 		scale);
 }
 
+
 GLvoid drawScene()
 {
     const GameViewport viewport = FitGameViewport(
@@ -1117,7 +1435,21 @@ GLvoid drawScene()
 	}
 
 	glm::vec3 cameraTarget = getViewFocus();
-	cameraTarget.y = 0.5f;
+	if (localBirdCarry.active) {
+		const float flight = birdFlightProgress(localBirdCarry);
+		cameraTarget = localBirdCarry.origin +
+			glm::vec3(0.0f, 2.0f * flight, -7.0f * flight);
+		if (activeClientNetwork && activeClientNetwork->ChaseActive()) {
+			const float blend = glm::smoothstep(
+				0.0f, 0.45f, localBirdCarry.elapsedSeconds);
+			cameraTarget.z = glm::mix(
+				activeClientNetwork->ChaseFrontZ(), cameraTarget.z, blend);
+		}
+	}
+	if (!localBirdCarry.active && !isOnlineSpectating() && activeClientNetwork && activeClientNetwork->ChaseActive()) {
+		cameraTarget.z = (std::min)(cameraTarget.z, activeClientNetwork->ChaseFrontZ());
+	}
+	if (!localBirdCarry.active) cameraTarget.y = 0.5f;
 
 	glm::mat4 proj = glm::perspective(glm::radians(45.0f), 1280.f / 960.f, 0.1f, 100.f);
 
@@ -1178,8 +1510,19 @@ GLvoid drawScene()
 	glUniform1i(glGetUniformLocation(shaderProgramID, "shadowMap"), 0);
 
 	renderObjects(shaderProgramID, proj * view);
-    drawShieldAura(proj, view);
-	// Draw nearby ground items.
+    const auto* localShield = localItems.GetPlayerEffects(1);
+    if (!isGameOver && localShield && localShield->shieldRemainingMs > 0) {
+        drawShieldAuraAt(proj, view, playerPos);
+    }
+    if (activeClientNetwork) {
+        for (const auto& player : activeClientNetwork->GetPlayers()) {
+            if (player.id != activeClientNetwork->GetMyPlayerId() &&
+                player.alive && player.shieldRemainingMs > 0) {
+                drawShieldAuraAt(proj, view, RemotePlayerPosition(player));
+            }
+        }
+    }
+	// 주변 바닥 아이템을 그린다.
 	int currentZ = (int)std::round(getViewFocus().z);
 	int drawRangeFront = 30;
 	int drawRangeBack = 10;
@@ -1221,18 +1564,25 @@ GLvoid drawScene()
 	std::string scoreStr = "SCORE: " + std::to_string(score);
 	renderTextWithOutline(20, 60, scoreStr.c_str());
 
-	// Item effect status.
-	float uiY = 120.0f;
+	// 아이템 효과 상태를 표시한다.
+	float uiY = 60.0f;
+    constexpr float statusTextScale = 0.58f;
+    constexpr float statusLineHeight = 44.0f;
 
     if (effects && effects->shieldRemainingMs > 0) {
         std::string msg = "[SHIELD] " + std::to_string((effects->shieldRemainingMs + 999) / 1000) + "s";
-        renderTextWithOutline(900, uiY, msg.c_str());
-        uiY += 40.0f;
+        renderTextWithOutline(1040, uiY, msg.c_str(), statusTextScale);
+        uiY += statusLineHeight;
+    }
+    if (effects && effects->boostRemainingMs > 0) {
+        std::string msg = "[DASH] " + std::to_string((effects->boostRemainingMs + 999) / 1000) + "s";
+        renderTextWithOutline(1040, uiY, msg.c_str(), statusTextScale);
+        uiY += statusLineHeight;
     }
 
 	if (isGodMode) {
-		renderTextWithOutline(950, uiY, "[GOD MODE]");
-		uiY += 40.0f;
+		renderTextWithOutline(1040, uiY, "[GOD MODE]", statusTextScale);
+		uiY += statusLineHeight;
 	}
 
 	if (introState != 0) {
@@ -1288,6 +1638,7 @@ GLvoid drawScene()
         }
     }
 
+	drawOffscreenPlayerIndicators(proj, view, viewport);
 	glutSwapBuffers();
 }
 
@@ -1355,20 +1706,20 @@ void renderTextTTF(float x, float y, const char* text, float r, float g, float b
 	glPopMatrix();
 }
 
-void renderTextWithOutline(float x, float y, const char* text) {
-	float offset = 5.0f;
+void renderTextWithOutline(float x, float y, const char* text, float scale) {
+	float offset = 5.0f * scale;
 
-	renderTextTTF(x - offset, y, text, 0.0f, 0.0f, 0.0f); // 좌
-	renderTextTTF(x + offset, y, text, 0.0f, 0.0f, 0.0f); // 우
-	renderTextTTF(x, y - offset, text, 0.0f, 0.0f, 0.0f); // 상
-	renderTextTTF(x, y + offset, text, 0.0f, 0.0f, 0.0f); // 하
+	renderTextTTF(x - offset, y, text, 0.0f, 0.0f, 0.0f, scale); // 좌
+	renderTextTTF(x + offset, y, text, 0.0f, 0.0f, 0.0f, scale); // 우
+	renderTextTTF(x, y - offset, text, 0.0f, 0.0f, 0.0f, scale); // 상
+	renderTextTTF(x, y + offset, text, 0.0f, 0.0f, 0.0f, scale); // 하
 
-	renderTextTTF(x - offset, y - offset, text, 0.0f, 0.0f, 0.0f);
-	renderTextTTF(x + offset, y - offset, text, 0.0f, 0.0f, 0.0f);
-	renderTextTTF(x - offset, y + offset, text, 0.0f, 0.0f, 0.0f);
-	renderTextTTF(x + offset, y + offset, text, 0.0f, 0.0f, 0.0f);
+	renderTextTTF(x - offset, y - offset, text, 0.0f, 0.0f, 0.0f, scale);
+	renderTextTTF(x + offset, y - offset, text, 0.0f, 0.0f, 0.0f, scale);
+	renderTextTTF(x - offset, y + offset, text, 0.0f, 0.0f, 0.0f, scale);
+	renderTextTTF(x + offset, y + offset, text, 0.0f, 0.0f, 0.0f, scale);
 
-	renderTextTTF(x, y, text, 1.0f, 1.0f, 1.0f);
+	renderTextTTF(x, y, text, 1.0f, 1.0f, 1.0f, scale);
 }
 
 void drawLogo() {

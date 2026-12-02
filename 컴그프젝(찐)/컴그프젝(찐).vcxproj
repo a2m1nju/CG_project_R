@@ -144,6 +144,7 @@ glew32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="CharacterModels.cpp" />
     <ClCompile Include="Global.cpp" />
     <ClCompile Include="Input.cpp" />
     <ClCompile Include="Logic.cpp" />
@@ -170,6 +171,8 @@ glew32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     <ClCompile Include="WorldState.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="CharacterAppearance.h" />
+    <ClInclude Include="CharacterModels.h" />
     <ClInclude Include="Common.h" />
     <ClInclude Include="GameItemTypes.h" />
     <ClInclude Include="ItemSystem.h" />
@@ -181,6 +184,7 @@ glew32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     <ClInclude Include="ResultUI.h" />
     <ClInclude Include="Room.h" />
     <ClInclude Include="Protocol.h" />
+    <ClInclude Include="ScreenChase.h" />
     <ClInclude Include="ClientNetwork.h" />
     <ClInclude Include="ServerApp.h" />
     <ClInclude Include="ServerNetwork.h" />
@@ -194,6 +198,7 @@ glew32.lib;%(AdditionalDependencies)</AdditionalDependencies>
   </ItemGroup>
   <ItemGroup>
     <Image Include="logo.png" />
+    <Image Include="assets\offscreen_player_indicator.png" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

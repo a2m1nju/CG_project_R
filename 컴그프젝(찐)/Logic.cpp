@@ -28,9 +28,10 @@ bool spawnItem(int x, int z, ItemType type) {
     item.x = static_cast<float>(x);
     item.z = static_cast<float>(z);
     item.type = type;
-    if (type >= ITEM_SHIELD && type <= ITEM_BANANA) {
+    if (type >= ITEM_SHIELD && type <= ITEM_DASH_MUSHROOM) {
         item.id = nextItemId;
         const ItemKind kind = type == ITEM_SHIELD ? ItemKind::Shield
+            : type == ITEM_DASH_MUSHROOM ? ItemKind::DashMushroom
             : static_cast<ItemKind>(type - ITEM_REVERSE + 1);
         if (!localItems.AddGroundItem({item.id, kind, x, z})) return false;
         ++nextItemId;
@@ -186,6 +187,7 @@ void generateLane(int z)
 		newTrain.state = TRAIN_IDLE;
 		newTrain.timer = rand() % 200 + 100;
 		newTrain.isLightOn = false;
+		newTrain.rainbow = rand() % 10 == 0;
 
 		trains.push_back(newTrain);
 	}
@@ -202,11 +204,11 @@ void generateLane(int z)
 			}
 		}
 
-		// Spawn inventory items on grass.
+		// 잔디 위에 인벤토리 아이템을 생성한다.
 		if (rand() % 100 < 80) {
 			int spawnX = (rand() % 13) - 6;
 			if (!isTreeAt(spawnX, z) && rand() % 100 < 35) {
-				spawnItem(spawnX, z, static_cast<ItemType>(rand() % 4));
+				spawnItem(spawnX, z, static_cast<ItemType>(rand() % 5));
 			}
 		}
 	}
@@ -389,6 +391,7 @@ static void clearRoundState()
 {
 	spectatorTargetId = 0;
 	bananaReboundPending = false;
+	localBirdCarry = BirdCarryAnimation{};
 	playerPos = glm::vec3(0.0f, 0.5f, 0.0f);
 	playerTargetPos = playerPos;
 	playerStartPos = playerPos;
@@ -513,6 +516,7 @@ static void applyWorldEvent(const WorldEvent& event)
 
 			it->timer = event.trainTimer;
 			it->isLightOn = event.trainLight != 0;
+			it->rainbow = event.design == 1;
 		}
 
 		actorLastPacketMs[event.actorId] =
@@ -593,6 +597,15 @@ static void applyItemEvent(const ItemEvent& event)
 	}
 
 	if (event.kind == ItemEvent::Kind::Effect) {
+		if (localBirdCarry.active || isGameOver) return;
+		if (event.itemKind ==
+			static_cast<std::uint8_t>(ItemKind::DashMushroom))
+		{
+			if (localItems.ApplyConfirmedBoost(1, event.durationMs)) {
+				showItemFeedback("DASH BOOST ACTIVE");
+			}
+			return;
+		}
 		if (event.itemKind ==
 			static_cast<std::uint8_t>(ItemKind::Shield))
 		{
@@ -639,6 +652,7 @@ static void applyItemEvent(const ItemEvent& event)
 
 		item.type = event.itemKind == 4
 			? ITEM_SHIELD
+			: event.itemKind == 5 ? ITEM_DASH_MUSHROOM
 			: static_cast<ItemType>(
 				ITEM_REVERSE + event.itemKind - 1);
 
@@ -660,7 +674,11 @@ static void applyItemEvent(const ItemEvent& event)
 	if (activeClientNetwork &&
 		event.playerId == activeClientNetwork->PlayerId())
 	{
-		const ItemKind kind = found->type == ITEM_SHIELD ? ItemKind::Shield : static_cast<ItemKind>(found->type - ITEM_REVERSE + 1);
+		const ItemKind kind = found->type == ITEM_SHIELD
+			? ItemKind::Shield
+			: found->type == ITEM_DASH_MUSHROOM ? ItemKind::DashMushroom
+			: static_cast<ItemKind>(
+				found->type - ITEM_REVERSE + 1);
 
 		if (localItems.ApplyConfirmedPickup(
 			1, event.slot, kind))
@@ -730,6 +748,7 @@ void timer(int value)
 			isMoving = false;
 			isGameOver = false;
 			spectatorTargetId = 0;
+			localBirdCarry = BirdCarryAnimation{};
 			moveTime = 0;
 
 			introState = 0;
@@ -761,21 +780,20 @@ void timer(int value)
     if (activeClientNetwork) {
 		updateSpectator();
         float x, z;
-        if (activeClientNetwork->TakeMove(x, z) && !bananaReboundPending && !isGameOver && introState == 0) {
+        if (activeClientNetwork->TakeMove(x, z) && !bananaReboundPending && !isGameOver && !localBirdCarry.active && introState == 0) {
             playerStartPos = playerPos;
             playerTargetPos = glm::vec3(x, 0.5f, z);
             isMoving = true; moveTime = 0;
             if (z < minZ) { minZ = (int)z; ++score; }
             PlaySound(TEXT("footstep.wav"), NULL, SND_ASYNC | SND_FILENAME);
         }
-        if (!isMoving || isGameOver) activeClientNetwork->SyncWorld(playerPos.x, playerPos.z, !isGameOver);
-		if (!isGameOver && introState == 0) {
-			activeClientNetwork->SyncVisual(
-				playerPos.x,
-				playerPos.y,
-				playerPos.z);
-		}
-	}
+        if (!localBirdCarry.active && (!isMoving || isGameOver)) {
+            activeClientNetwork->SyncWorld(playerPos.x, playerPos.z, !isGameOver);
+        }
+        if (!isGameOver && introState == 0 && !localBirdCarry.active) {
+            activeClientNetwork->SyncVisual(playerPos.x, playerPos.y, playerPos.z);
+        }
+    }
 	if (glutGetWindow() == 0) {
 		return;
 	}
@@ -784,6 +802,17 @@ void timer(int value)
     const int nowMs = glutGet(GLUT_ELAPSED_TIME);
     const std::uint32_t elapsedMs = nowMs > previousTickMs ? static_cast<std::uint32_t>(nowMs - previousTickMs) : 0;
     previousTickMs = nowMs;
+    const float elapsedSeconds = elapsedMs / 1000.0f;
+    if (localBirdCarry.active) {
+        localBirdCarry.elapsedSeconds += elapsedSeconds;
+        if (localBirdCarry.elapsedSeconds >= BirdCarryDurationSeconds) {
+            localBirdCarry.active = false;
+            isGameOver = true;
+        }
+        glutPostRedisplay();
+        glutTimerFunc(16, timer, 0);
+        return;
+    }
 	if (activeClientNetwork) {
 		const auto actorSeconds = [nowMs, elapsedMs](unsigned int id)
 			{
@@ -942,12 +971,23 @@ void timer(int value)
 				playerPos.x += logObj.speed;
 				playerTargetPos.x += logObj.speed;
 				playerStartPos.x += logObj.speed;
-				restingY = 1.1f;
+				restingY = 0.93f;
 			}
 		}
 
 		// [충돌 검사 시작]
 		bool isDead = false;
+		bool serverReportedDead = false;
+		Wire::DeathReason serverDeathReason = Wire::DeathReason::None;
+		if (activeClientNetwork) {
+			for (const auto& player : activeClientNetwork->GetPlayers()) {
+				if (player.id == activeClientNetwork->GetMyPlayerId()) {
+					serverReportedDead = !player.alive;
+					serverDeathReason = player.deathReason;
+					break;
+				}
+			}
+		}
         const auto* itemEffects = localItems.GetPlayerEffects(1);
         const bool shieldActive = itemEffects && itemEffects->shieldRemainingMs > 0;
         const bool isInvincible = isGodMode || shieldActive;
@@ -990,7 +1030,7 @@ void timer(int value)
 						playerPos.x >= logObj.x - logObj.width / 2.0f - 0.4f &&
 						playerPos.x <= logObj.x + logObj.width / 2.0f + 0.4f) {
 						safe = true;
-						restingY = 1.1f;
+						restingY = 0.93f;
 						break;
 					}
 				}
@@ -1091,7 +1131,22 @@ void timer(int value)
 			}
 		}
 
-		if (isDead && !shieldActive) {
+		if (serverReportedDead || (isDead && !shieldActive)) {
+			if (serverReportedDead && serverDeathReason == Wire::DeathReason::Chase) {
+				localBirdCarry = BirdCarryAnimation{};
+				localBirdCarry.active = true;
+				localBirdCarry.origin = playerPos;
+				localItems.ClearPlayerEffects(1);
+				itemFeedbackMessage.clear();
+				itemFeedbackUntilMs = 0;
+				isMoving = false;
+				bananaReboundPending = false;
+				playerTargetPos = playerPos;
+				playerStartPos = playerPos;
+				glutPostRedisplay();
+				glutTimerFunc(16, timer, 0);
+				return;
+			}
 
 			if (isGameOver) {
 				glutPostRedisplay();
@@ -1112,7 +1167,9 @@ void timer(int value)
 		}
 
 		if (isMoving) {
-			moveTime += 0.032f;
+			const auto* moveEffects = localItems.GetPlayerEffects(1);
+			moveTime += moveEffects && moveEffects->boostRemainingMs > 0
+				? 0.067f : 0.032f;
 			float t = glm::clamp(moveTime / MOVE_DURATION, 0.0f, 1.0f);
 
 			playerPos.x = glm::mix(playerStartPos.x, playerTargetPos.x, t);

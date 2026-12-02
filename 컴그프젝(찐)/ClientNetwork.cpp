@@ -107,6 +107,10 @@ bool ClientNetwork::RequestJoin(const std::string& nickname)
             static_cast<std::uint8_t>(nickname[i]);
     }
     lobby = LobbyView{};
+    myCharacterId = CharacterId::Chicken;
+    myAccessories = {};
+    savedAccessories.fill({});
+    characterSelectionPending = false;
     lobby.stage = LobbyStage::Joining;
     lobby.message = "JOINING...";
     return Queue(packet.data(), packet.size());
@@ -117,6 +121,7 @@ bool ClientNetwork::RequestReady(bool ready)
         lobby.stage != LobbyStage::Ready ||
         !lobby.joined ||
         lobby.readyPending ||
+        characterSelectionPending ||
         lobby.leaving)
     {
         return false;
@@ -185,6 +190,11 @@ void ClientNetwork::ResetLobby(const char* message)
     ClearWorld();
     lobby = LobbyView{};
     lobby.message = message;
+    characterSelectionPending = false;
+    if (!keepResult) {
+        myCharacterId = CharacterId::Chicken;
+        myAccessories = {};
+    }
     if (keepResult) {
         result.rematchAllowed = false;
         result.roomClosing = true;
@@ -208,6 +218,39 @@ bool ClientNetwork::ConfirmResult()
     return true;
 }
 
+bool ClientNetwork::RequestCharacterSelection(CharacterId id)
+{
+    if (!IsValidCharacterId(static_cast<std::uint8_t>(id))) return false;
+    return RequestAppearanceSelection(id, savedAccessories[static_cast<std::size_t>(id)]);
+}
+bool ClientNetwork::RequestAppearanceSelection(CharacterId id, AccessoryLoadout accessories)
+{
+    if (!IsConnected() || lobby.stage != LobbyStage::Ready ||
+        !lobby.joined || lobby.readyPending || lobby.leaving ||
+        IsMyLobbyReady() || characterSelectionPending ||
+        !IsValidCharacterId(static_cast<std::uint8_t>(id)) ||
+        !CanEquipHead(id, accessories.head) ||
+        !CanEquipBack(id, accessories.back) ||
+        !CanEquipFace(id, accessories.face))
+    {
+        return false;
+    }
+    if (id == myCharacterId && accessories.head == myAccessories.head &&
+        accessories.back == myAccessories.back &&
+        accessories.face == myAccessories.face) return true;
+
+    auto packet = LobbyWire::MakePacket(
+        LobbyWire::CharacterSelection, 8, ++sequence);
+    Wire::Write32(packet.data() + 12, lobby.epoch);
+    packet[16] = static_cast<std::uint8_t>(id);
+    packet[17] = static_cast<std::uint8_t>(accessories.head);
+    packet[18] = static_cast<std::uint8_t>(accessories.back);
+    packet[19] = static_cast<std::uint8_t>(accessories.face);
+    requestedCharacterId = id;
+    requestedAccessories = accessories;
+    characterSelectionPending = true;
+    return Queue(packet.data(), packet.size());
+}
 bool ClientNetwork::RequestLeave()
 {
     if (!IsConnected() ||
@@ -484,6 +527,7 @@ int ClientNetwork::HandleLobbyPacket(
         lobby.position = position;
         lobby.count = count;
         lobby.members.clear();
+        characterSelectionPending = false;
         lobby.message = "WAITING FOR PLAYERS";
         return 1;
     }
@@ -495,17 +539,25 @@ int ClientNetwork::HandleLobbyPacket(
         std::vector<LobbyMemberView> members;
         std::size_t offset = 18;
         for (int i = 0; i < 3; ++i) {
-            if (offset + 7 > size) {
+            if (offset + 11 > size) {
                 return -1;
             }
             LobbyMemberView member;
             member.id = Wire::Read32(packet + offset);
             const auto ready = packet[offset + 5];
             const std::size_t nameLength = packet[offset + 6];
+            const auto characterId = packet[offset + 7];
+            const auto head = static_cast<HeadAccessory>(packet[offset + 8]);
+            const auto back = static_cast<BackAccessory>(packet[offset + 9]);
+            const auto face = static_cast<FaceAccessory>(packet[offset + 10]);
             if (member.id == 0 ||
                 ready > 1 ||
+                !IsValidCharacterId(characterId) ||
+                !CanEquipHead(static_cast<CharacterId>(characterId), head) ||
+                !CanEquipBack(static_cast<CharacterId>(characterId), back) ||
+                !CanEquipFace(static_cast<CharacterId>(characterId), face) ||
                 nameLength > 24 ||
-                offset + 7 + nameLength > size)
+                offset + 11 + nameLength > size)
             {
                 return -1;
             }
@@ -515,12 +567,14 @@ int ClientNetwork::HandleLobbyPacket(
                 }
             }
             member.ready = ready != 0;
+            member.characterId = static_cast<CharacterId>(characterId);
+            member.accessories = {head, back, face};
             member.nickname.assign(
-                reinterpret_cast<const char*>(packet + offset + 7),
+                reinterpret_cast<const char*>(packet + offset + 11),
                 nameLength);
 
             members.push_back(std::move(member));
-            offset += 7 + nameLength;
+            offset += 11 + nameLength;
         }
 
         if (offset != size) {
@@ -558,6 +612,21 @@ int ClientNetwork::HandleLobbyPacket(
         lobby.count = 3;
         lobby.members = std::move(members);
         lobby.readyPending = false;
+        for (const auto& member : lobby.members) {
+            if (member.id == myPlayerId) {
+                myCharacterId = member.characterId;
+                myAccessories = member.accessories;
+                savedAccessories[static_cast<std::size_t>(myCharacterId)] = myAccessories;
+                if (characterSelectionPending &&
+                    myCharacterId == requestedCharacterId &&
+                    myAccessories.head == requestedAccessories.head &&
+                    myAccessories.back == requestedAccessories.back &&
+                    myAccessories.face == requestedAccessories.face) {
+                    characterSelectionPending = false;
+                }
+                break;
+            }
+        }
 
         lobby.message = allReady
             ? "ALL READY - WAITING FOR INIT"
@@ -576,7 +645,7 @@ int ClientNetwork::HandleLobbyPacket(
         return 1;
     }
 
-    // ERROR
+    // 오류 응답
     if (size != 19) {
         return -1;
     }
@@ -588,6 +657,7 @@ int ClientNetwork::HandleLobbyPacket(
     }
 
     lobby.readyPending = false;
+    characterSelectionPending = false;
     lobby.leaving = false;
 
     if (code == LobbyWire::Busy) {

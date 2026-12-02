@@ -1,4 +1,5 @@
 ﻿#include "ClientNetwork.h"
+#include "Global.h"
 #include <cmath>
 #include <iostream>
 #include <algorithm>
@@ -7,6 +8,8 @@ void ClientNetwork::ClearWorld()
 {
     ClearItems();
     roundId = 0;
+    roundStartTick = 0;
+    lastPlayersTick = 0;
     inputSeq = 0;
     pendingInput = 0;
     worldGeneration = 0;
@@ -23,6 +26,7 @@ void ClientNetwork::ClearWorld()
     worldEvents.clear();
     players.clear();
     lastVisualSent = {};
+    localBirdCarry = BirdCarryAnimation{};
 }
 
 bool ClientNetwork::TakeWorldEvent(WorldEvent& event)
@@ -295,7 +299,7 @@ int ClientNetwork::HandleWorldPacket(
             Wire::ReadRoundId(p) != roundId ||
             LobbyWire::Read16(p + 16) != Wire::TickRate ||
             p[18] != 3 ||
-            size != 19 + 13 * p[18])
+            size != 19 + 17 * p[18])
         {
             return -1;
         }
@@ -306,7 +310,7 @@ int ClientNetwork::HandleWorldPacket(
 
         for (std::size_t offset = 19;
             offset < size;
-            offset += 13)
+            offset += 17)
         {
             RemotePlayerView player;
             player.id = Wire::Read32(p + offset);
@@ -315,6 +319,17 @@ int ClientNetwork::HandleWorldPacket(
             player.z = Wire::ReadFloat(p + offset + 9);
             player.visualX = player.previousVisualX = player.x;
             player.visualZ = player.previousVisualZ = player.z;
+            if (!IsValidCharacterId(p[offset + 13])) return -1;
+            player.characterId = static_cast<CharacterId>(p[offset + 13]);
+            player.accessories = {
+                static_cast<HeadAccessory>(p[offset + 14]),
+                static_cast<BackAccessory>(p[offset + 15]),
+                static_cast<FaceAccessory>(p[offset + 16])};
+            if (!CanEquipHead(player.characterId, player.accessories.head) ||
+                !CanEquipBack(player.characterId, player.accessories.back) ||
+                !CanEquipFace(player.characterId, player.accessories.face)) return -1;
+            player.moveStartX = player.x;
+            player.moveStartZ = player.z;
 
             if (player.id == 0 ||
                 player.slot > 2 ||
@@ -335,6 +350,7 @@ int ClientNetwork::HandleWorldPacket(
 
         players = std::move(next);
         startReady = true;
+        roundStartTick = Wire::Read32(p + 12);
 
         lobby.stage = LobbyStage::Playing;
         lobby.message = "PLAYING";
@@ -369,10 +385,21 @@ int ClientNetwork::HandleWorldPacket(
             player.z = Wire::ReadFloat(p + offset + 8);
             player.rotation = Wire::ReadFloat(p + offset + 12);
             player.alive = p[offset + 16] != 0;
+            player.shieldRemainingMs = Wire::Read32(p + offset + 17);
+            player.deathReason = static_cast<Wire::DeathReason>(p[offset + 21]);
+            if (!IsValidCharacterId(p[offset + 22])) return -1;
+            player.characterId = static_cast<CharacterId>(p[offset + 22]);
+            player.accessories = {
+                static_cast<HeadAccessory>(p[offset + 23]),
+                static_cast<BackAccessory>(p[offset + 24]),
+                static_cast<FaceAccessory>(p[offset + 25])};
+            if (!CanEquipHead(player.characterId, player.accessories.head) ||
+                !CanEquipBack(player.characterId, player.accessories.back) ||
+                !CanEquipFace(player.characterId, player.accessories.face)) return -1;
 
-            player.visualX = Wire::ReadFloat(p + offset + 17);
-            player.visualY = Wire::ReadFloat(p + offset + 21);
-            player.visualZ = Wire::ReadFloat(p + offset + 25);
+            player.visualX = Wire::ReadFloat(p + offset + 26);
+            player.visualY = Wire::ReadFloat(p + offset + 30);
+            player.visualZ = Wire::ReadFloat(p + offset + 34);
 
             const auto previous = std::find_if(
                 players.begin(),
@@ -391,7 +418,9 @@ int ClientNetwork::HandleWorldPacket(
                 !std::isfinite(player.visualZ) ||
                 player.visualY < 0.0f ||
                 player.visualY > 4.0f ||
-                p[offset + 16] > 1)
+                p[offset + 16] > 1 ||
+                p[offset + 21] > static_cast<std::uint8_t>(Wire::DeathReason::Other) ||
+                (player.alive && player.deathReason != Wire::DeathReason::None))
             {
                 return -1;
             }
@@ -403,10 +432,20 @@ int ClientNetwork::HandleWorldPacket(
 
             player.visualReceivedAt = receivedAt;
 
+            player.moveStartX = previous->moveStartX;
+            player.moveStartZ = previous->moveStartZ;
+            player.moveStarted = previous->moveStarted;
+            if (std::abs(player.x - previous->x) > 0.001f ||
+                std::abs(player.z - previous->z) > 0.001f) {
+                player.moveStartX = previous->x;
+                player.moveStartZ = previous->z;
+                player.moveStarted = std::chrono::steady_clock::now();
+            }
             next.push_back(player);
         }
         players = std::move(next);
-        }
+        lastPlayersTick = Wire::Read32(p + 12);
+    }
     else {
         return -1;
     }
@@ -484,7 +523,7 @@ int ClientNetwork::HandleItemPacket(
 
             if (event.id == 0 ||
                 event.itemKind < 1 ||
-                event.itemKind > 4 ||
+                event.itemKind > 5 ||
                 initialItems.size() >= expectedItems ||
                 duplicate)
             {
@@ -526,7 +565,7 @@ int ClientNetwork::HandleItemPacket(
 
             if (event.id == 0 ||
                 event.itemKind < 1 ||
-                event.itemKind > 4)
+                event.itemKind > 5)
             {
                 return -1;
             }
@@ -560,8 +599,8 @@ int ClientNetwork::HandleItemPacket(
     {
         if (Wire::ReadRoundId(p) == roundId && itemReady) {
             if (p[12] >= 2 ||
-                p[13] > 4 ||
-                p[14] > 4 ||
+                p[13] > 5 ||
+                p[14] > 5 ||
                 p[15] > 1)
             {
                 return -1;
@@ -583,7 +622,7 @@ int ClientNetwork::HandleItemPacket(
         if (Wire::ReadRoundId(p) == roundId && itemReady) {
             const auto duration = Wire::Read32(p + 13);
 
-            if ((p[12] != 1 && p[12] != 2 && p[12] != 4) ||
+            if ((p[12] != 1 && p[12] != 2 && p[12] != 4 && p[12] != 5) ||
                 duration == 0 ||
                 duration > 60000)
             {
@@ -724,7 +763,7 @@ bool ClientNetwork::RequestUse()
 
 bool ClientNetwork::RequestSpawn(std::uint8_t itemKind)
 {
-    if (!Ready() || itemKind < 1 || itemKind > 4) {
+    if (!Ready() || itemKind < 1 || itemKind > 5) {
         return false;
     }
 
