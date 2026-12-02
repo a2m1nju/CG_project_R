@@ -1,15 +1,15 @@
-#pragma once
+ï»¿#pragma once
 #include "Common.h"
 #include "CharacterAppearance.h"
 #include "ItemSystem.h"
 #include "ItemSystem.h"
 
-// »ó¼ö
+// ìƒìˆ˜
 extern const int LINES_PER_SEASON;
 extern const float MOVE_DURATION;
 extern const float JUMP_HEIGHT;
 extern const unsigned int SHADOW_WIDTH, SHADOW_HEIGHT;
-// º¯¼ö
+// ë³€ìˆ˜
 extern GameSeason currentSeason;
 extern std::map<GameSeason, SeasonColors> seasonThemes;
 extern int linesPassedSinceSeasonChange;
@@ -40,7 +40,7 @@ extern float moveTime;
 extern glm::mat4 PV;
 extern GLuint depthFBO, depthMap;
 extern GLuint depthShader;
-extern GLuint shaderProgramID; // ¸ŞÀÎ ½¦ÀÌ´õ
+extern GLuint shaderProgramID; // ë©”ì¸ ì‰ì´ë”
 extern GLuint vertexShader;
 extern GLuint fragmentShader;
 
@@ -75,6 +75,7 @@ struct SpectatorBirdCarry {
 extern SpectatorBirdCarry spectatorBirdCarry;
 
 extern bool isGameOver;
+extern bool escapeMenuOpen;
 
 extern stbtt_bakedchar cdata[96];
 extern GLuint fontTexture;
@@ -86,7 +87,7 @@ extern GLuint lilyPadTexture;
 
 extern bool isGodMode;
 
-// ÇöÀç Å¬¶óÀÌ¾ğÆ®°¡ º¸¿©ÁÙ È­¸é
+// í˜„ì¬ í´ë¼ì´ì–¸íŠ¸ê°€ ë³´ì—¬ì¤„ í™”ë©´
 enum class ClientScreen {
     Title,
     Matching,

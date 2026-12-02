@@ -1,4 +1,4 @@
-#pragma once
+Ôªø#pragma once
 
 #define _CRT_SECURE_NO_WARNINGS
 
@@ -26,14 +26,14 @@
 #include <gl/glm/ext.hpp>
 #include <gl/glm/gtc/matrix_transform.hpp>
 
-#include "stb_truetype.h" // ∆˘∆Æ ±∏¡∂√º « ø‰
+#include "stb_truetype.h" // Ìè∞Ìä∏ Íµ¨Ï°∞Ï≤¥ ÌïÑÏöî
 
-// --- ø≠∞≈«¸ ---
+// --- Ïó¥Í±∞Ìòï ---
 enum GameSeason { SPRING, SUMMER, AUTUMN, WINTER };
 enum TrainState { TRAIN_IDLE, TRAIN_WARNING, TRAIN_PASSING };
 enum ItemType { ITEM_SHIELD, ITEM_REVERSE, ITEM_BLACKOUT, ITEM_BANANA, ITEM_DASH_MUSHROOM };
 
-// --- ±∏¡∂√º ---
+// --- Íµ¨Ï°∞Ï≤¥ ---
 struct Car {
     unsigned int id = 0;
     float x, z;

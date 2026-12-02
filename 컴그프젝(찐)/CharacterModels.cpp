@@ -1,4 +1,4 @@
-#include "CharacterModels.h"
+﻿#include "CharacterModels.h"
 #include <cmath>
 
 void drawPart(GLuint shader, glm::mat4 parentModel, glm::vec3 offset,

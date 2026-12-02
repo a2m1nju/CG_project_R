@@ -7,10 +7,18 @@
 #include "GameViewport.h"
 #include <iostream>
 #include "ResultUI.h"
+#include "AudioVolume.h"
+#include "EscapeMenuLayout.h"
 #include <cmath>
 
 void specialKeyboard(int key, int x, int y)
 {
+    if (escapeMenuOpen) {
+        if (key == GLUT_KEY_LEFT) SetGameVolume(GetGameVolume() - 10);
+        if (key == GLUT_KEY_RIGHT) SetGameVolume(GetGameVolume() + 10);
+        glutPostRedisplay();
+        return;
+    }
 	if (IsResultScreenActive()) {
 		return;
 	}
@@ -153,6 +161,19 @@ void specialKeyboard(int key, int x, int y)
 
 void keyboard(unsigned char key, int x, int y)
 {
+    if (key == 27) {
+        escapeMenuOpen = !escapeMenuOpen;
+        if (escapeMenuOpen) RefreshGameVolume();
+        glutPostRedisplay();
+        return;
+    }
+    if (escapeMenuOpen) {
+        if (key == '-' || key == '_') SetGameVolume(GetGameVolume() - 10);
+        if (key == '+' || key == '=') SetGameVolume(GetGameVolume() + 10);
+        if (key == 13) escapeMenuOpen = false;
+        glutPostRedisplay();
+        return;
+    }
 	if (IsResultScreenActive()) {
 		HandleResultKey(key);
 		return;
@@ -298,6 +319,30 @@ float GetLobbyPreviewAngle() { return lobbyPreviewAngle; }
 
 void mouse(int button, int state, int x, int y)
 {
+    if (escapeMenuOpen) {
+        if (button != GLUT_LEFT_BUTTON || state != GLUT_DOWN) return;
+        const int width = glutGet(GLUT_WINDOW_WIDTH);
+        const int height = glutGet(GLUT_WINDOW_HEIGHT);
+        const GameViewport viewport = FitGameViewport(width, height);
+        if (viewport.width <= 0 || viewport.height <= 0) return;
+        const int top = height - viewport.y - viewport.height;
+        const float ux = (x - viewport.x) * 1280.0f / viewport.width;
+        const float uy = (y - top) * 960.0f / viewport.height;
+        if (uy >= 425 && uy <= 500) {
+            if (ux >= 430 && ux <= 490) SetGameVolume(GetGameVolume() - 10);
+            else if (ux >= 790 && ux <= 850) SetGameVolume(GetGameVolume() + 10);
+            else if (ux >= 510 && ux <= 770)
+                SetGameVolume(static_cast<int>((ux - 510) * 100 / 260));
+        }
+        else if (EscapeMenuLayout::Resume.Contains(ux, uy, 10.0f))
+            escapeMenuOpen = false;
+        else if (EscapeMenuLayout::Exit.Contains(ux, uy, 10.0f)) {
+            glutLeaveMainLoop();
+            return;
+        }
+        glutPostRedisplay();
+        return;
+    }
 	if (IsResultScreenActive()) {
         HandleResultMouse(button, state, x, y);
         return;

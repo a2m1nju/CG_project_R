@@ -64,6 +64,7 @@ BirdCarryAnimation localBirdCarry;
 SpectatorBirdCarry spectatorBirdCarry;
 
 bool isGameOver = false;
+bool escapeMenuOpen = false;
 
 stbtt_bakedchar cdata[96];
 GLuint fontTexture;

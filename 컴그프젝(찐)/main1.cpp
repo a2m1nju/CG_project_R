@@ -6,6 +6,9 @@
 #include "Renderer.h"
 #include "Logic.h"
 #include "Input.h"
+#include "AudioVolume.h"
+#include <mmdeviceapi.h>
+#include <audiopolicy.h>
 #include "GameViewport.h"
 
 #include <algorithm>
@@ -15,10 +18,33 @@
 #pragma comment(lib, "glew32.lib")
 #pragma comment(lib, "freeglut.lib")
 #pragma comment(lib, "winmm.lib")
+#pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "glew32.lib")
 #pragma warning(disable: 4711 4710 4100)
 
 namespace {
+    bool audioComInitialized = false;
+    int gameVolumePercent = 100;
+
+    ISimpleAudioVolume* OpenGameAudioSession()
+    {
+        IMMDeviceEnumerator* enumerator = nullptr;
+        IMMDevice* device = nullptr;
+        IAudioSessionManager* manager = nullptr;
+        ISimpleAudioVolume* volume = nullptr;
+        if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr,
+                CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&enumerator))) &&
+            SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device)) &&
+            SUCCEEDED(device->Activate(__uuidof(IAudioSessionManager),
+                CLSCTX_INPROC_SERVER, nullptr, reinterpret_cast<void**>(&manager)))) {
+            manager->GetSimpleAudioVolume(&GUID_NULL, 0, &volume);
+        }
+        if (manager) manager->Release();
+        if (device) device->Release();
+        if (enumerator) enumerator->Release();
+        return volume;
+    }
+
     enum class BackgroundTrack { Default, Sans };
 
     BackgroundTrack currentBackgroundTrack = BackgroundTrack::Default;
@@ -82,6 +108,31 @@ namespace {
     }
 }
 
+int GetGameVolume()
+{
+    return gameVolumePercent;
+}
+
+void RefreshGameVolume()
+{
+    if (auto* volume = OpenGameAudioSession()) {
+        float level = 1.0f;
+        if (SUCCEEDED(volume->GetMasterVolume(&level))) {
+            gameVolumePercent = static_cast<int>(level * 100.0f + 0.5f);
+        }
+        volume->Release();
+    }
+}
+
+void SetGameVolume(int percent)
+{
+    gameVolumePercent = (std::max)(0, (std::min)(100, percent));
+    if (auto* volume = OpenGameAudioSession()) {
+        volume->SetMasterVolume(gameVolumePercent / 100.0f, nullptr);
+        volume->Release();
+    }
+}
+
 void Reshape(int w, int h)
 {
     if (w <= 0 || h <= 0) {
@@ -94,6 +145,10 @@ void Reshape(int w, int h)
 
 bool InitializeClient(int& argc, char** argv)
 {
+    const HRESULT audioResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    audioComInitialized = SUCCEEDED(audioResult);
+    // Each new client starts at full volume, regardless of the previous run.
+    SetGameVolume(100);
     srand((unsigned int)time(NULL));
 
     glutInit(&argc, argv);
@@ -243,5 +298,6 @@ int main(int argc, char** argv)
         backgroundMusicOpen = false;
     }
     activeClientNetwork = nullptr;
+    if (audioComInitialized) CoUninitialize();
     return EXIT_SUCCESS;
 }

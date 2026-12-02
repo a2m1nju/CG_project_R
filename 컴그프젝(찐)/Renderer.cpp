@@ -1,4 +1,6 @@
 ﻿#include "Renderer.h"
+#include "AudioVolume.h"
+#include "EscapeMenuLayout.h"
 #include "Global.h"
 #include "Logic.h"
 #include "ClientNetwork.h"
@@ -1098,6 +1100,64 @@ static void drawMenuButton(float x, float y, float width, float height, const ch
 		text, 0.7f);
 }
 
+static void drawEscapeMenu()
+{
+    if (!escapeMenuOpen) return;
+
+    glPushAttrib(GL_ALL_ATTRIB_BITS);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glUseProgram(0);
+    glBindVertexArray(0);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_TEXTURE_2D);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+    glLoadIdentity();
+    gluOrtho2D(0, 1280, 0, 960);
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+
+    glColor4f(0.02f, 0.04f, 0.08f, 0.86f);
+    glBegin(GL_QUADS);
+    glVertex2f(380, 230); glVertex2f(900, 230);
+    glVertex2f(900, 750); glVertex2f(380, 750);
+    glEnd();
+    glColor3f(0.2f, 0.55f, 0.8f);
+    glBegin(GL_QUADS);
+    glVertex2f(510, 510); glVertex2f(770, 510);
+    glVertex2f(770, 528); glVertex2f(510, 528);
+    glEnd();
+    glColor3f(0.95f, 0.8f, 0.2f);
+    glBegin(GL_QUADS);
+    glVertex2f(510, 510);
+    glVertex2f(510 + 260 * GetGameVolume() / 100.0f, 510);
+    glVertex2f(510 + 260 * GetGameVolume() / 100.0f, 528);
+    glVertex2f(510, 528);
+    glEnd();
+
+    glPopMatrix();
+    glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+    glPopAttrib();
+
+    drawMenuText(640, 275, "MENU", 0.9f);
+    const std::string volume = "VOLUME " + std::to_string(GetGameVolume()) + "%";
+    drawMenuText(640, 370, volume.c_str(), 0.6f);
+    drawMenuButton(430, 425, 60, 65, "-");
+    drawMenuButton(790, 425, 60, 65, "+");
+    const auto& resume = EscapeMenuLayout::Resume;
+    const auto& exit = EscapeMenuLayout::Exit;
+    drawMenuButton(resume.x, resume.y, resume.width, resume.height, "RESUME");
+    drawMenuButton(exit.x, exit.y, exit.width, exit.height, "EXIT GAME");
+    if (activeClientNetwork && clientScreen == ClientScreen::Playing)
+        drawMenuText(640, 745, "ONLINE GAME CONTINUES", 0.34f);
+}
+
 static void drawMenuScreen()
 {
 	const int windowWidth = glutGet(GLUT_WINDOW_WIDTH);
@@ -1420,12 +1480,14 @@ GLvoid drawScene()
     if (viewport.width <= 0 || viewport.height <= 0) return;
 	if (IsResultScreenActive()) {
 		DrawResultScreen();
+		drawEscapeMenu();
 		glutSwapBuffers();
 		return;
 	}
 	// 타이틀과 대기방에서는 게임 월드를 그리지 않음
 	if (clientScreen != ClientScreen::Playing) {
 		drawMenuScreen();
+		drawEscapeMenu();
 		glutSwapBuffers();
 		return;
 	}
@@ -1649,6 +1711,7 @@ GLvoid drawScene()
     }
 
 	drawOffscreenPlayerIndicators(proj, view, viewport);
+	drawEscapeMenu();
 	glutSwapBuffers();
 }
 
