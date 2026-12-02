@@ -122,6 +122,7 @@ void specialKeyboard(int key, int x, int y)
 	default: return;
 	}
 
+	if (nextZ >= Wire::RearWallZ) return;
 	if ((!activeClientNetwork || mapType.find(nextZ) != mapType.end()) && !isTreeAt(nextX, nextZ))
 	{
         if (activeClientNetwork) {

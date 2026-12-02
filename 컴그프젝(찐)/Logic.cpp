@@ -993,7 +993,7 @@ void timer(int value)
 
     if (!activeClientNetwork && localItems.ResolveBananaHit(1, (int)std::round(playerPos.x),
         (int)std::round(playerPos.z))) {
-        playerPos.z += 1.0f;
+        playerPos.z = (std::min)(playerPos.z + 1.0f, Wire::RearWallZ - 1.0f);
         playerTargetPos = playerPos;
         playerStartPos = playerPos;
         isMoving = false;

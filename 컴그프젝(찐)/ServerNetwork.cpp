@@ -799,6 +799,7 @@ bool ServerNetwork::ProcessPackets(
                 std::isfinite(z) &&
                 std::abs(x - s.x) <= 4.0f &&
                 std::abs(z - s.z) <= 4.0f &&
+                z < Wire::RearWallZ &&
                 y >= 0.0f &&
                 y <= 4.0f)
             {
@@ -824,7 +825,8 @@ bool ServerNetwork::ProcessPackets(
                 std::isfinite(x) &&
                 std::isfinite(z) &&
                 std::abs(x) < 100.0f &&
-                std::abs(z) < 1000000.0f)
+                std::abs(z) < 1000000.0f &&
+                z < Wire::RearWallZ)
             {
                 if (!s.awaitingBananaPosition ||
                     (std::abs(x - s.x) < 0.01f &&
@@ -936,6 +938,7 @@ bool ServerNetwork::ProcessPackets(
                     const bool blocked =
                         gridX < -15 ||
                         gridX > 15 ||
+                        z >= Wire::RearWallZ ||
                         !lane ||
                         occupied ||
                         (lane->treeMask &
@@ -1142,11 +1145,11 @@ void ServerNetwork::Tick(std::uint64_t tick)
                 if (hit.trapId != 0) {
                     s.x = static_cast<float>(x);
 
-                    s.z = static_cast<float>(
-                        z + (hit.pushed
+                    s.z = (std::min)(Wire::RearWallZ - 1.0f,
+                        static_cast<float>(z + (hit.pushed
                             ? GetItemRule(
                                 ItemKind::Banana).hitPushbackCells
-                            : 0));
+                            : 0)));
 
                     s.awaitingBananaPosition = hit.pushed;
 

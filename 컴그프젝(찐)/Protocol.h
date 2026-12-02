@@ -19,6 +19,8 @@ std::array<std::uint8_t, 17> EncodeMovePacket(
     Direction physicalDirection);
 
 namespace Wire {
+    // The starting row is z=0; z=3 and beyond is outside the rear wall.
+    constexpr float RearWallZ = 3.0f;
     constexpr std::size_t HeaderSize = 12;
     constexpr std::uint8_t Result = 14;
 
