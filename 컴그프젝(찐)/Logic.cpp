@@ -282,7 +282,11 @@ void updateSpectator()
 			if (player.id == activeClientNetwork->GetMyPlayerId() &&
 				!player.alive)
 			{
-				isGameOver = true;
+				if (player.deathReason == Wire::DeathReason::Chase &&
+					!localBirdCarry.active && !isGameOver) {
+					beginBirdCarry();
+				}
+				if (!localBirdCarry.active) isGameOver = true;
 				isMoving = false;
 				bananaReboundPending = false;
 				break;
@@ -392,6 +396,7 @@ static void clearRoundState()
 	spectatorTargetId = 0;
 	bananaReboundPending = false;
 	localBirdCarry = BirdCarryAnimation{};
+	spectatorBirdCarry = SpectatorBirdCarry{};
 	playerPos = glm::vec3(0.0f, 0.5f, 0.0f);
 	playerTargetPos = playerPos;
 	playerStartPos = playerPos;
@@ -718,6 +723,20 @@ void resetGame()
 }
 
 static std::chrono::steady_clock::time_point birdCarryStartedAt;
+static std::chrono::steady_clock::time_point spectatorBirdCarryStartedAt;
+
+void beginSpectatorBirdCarry(std::uint32_t playerId, glm::vec3 origin,
+    CharacterId characterId, AccessoryLoadout accessories)
+{
+    if (spectatorBirdCarry.animation.active) return;
+    spectatorBirdCarryStartedAt = std::chrono::steady_clock::now();
+    spectatorBirdCarry = SpectatorBirdCarry{};
+    spectatorBirdCarry.animation.active = true;
+    spectatorBirdCarry.animation.origin = origin;
+    spectatorBirdCarry.playerId = playerId;
+    spectatorBirdCarry.characterId = characterId;
+    spectatorBirdCarry.accessories = accessories;
+}
 
 void beginBirdCarry()
 {
@@ -766,6 +785,7 @@ void timer(int value)
 			isGameOver = false;
 			spectatorTargetId = 0;
 			localBirdCarry = BirdCarryAnimation{};
+			spectatorBirdCarry = SpectatorBirdCarry{};
 			moveTime = 0;
 
 			introState = 0;
@@ -826,6 +846,16 @@ void timer(int value)
         if (localBirdCarry.elapsedSeconds >= BirdCarryDurationSeconds) {
             localBirdCarry.active = false;
             isGameOver = true;
+        }
+        glutPostRedisplay();
+        glutTimerFunc(16, timer, 0);
+        return;
+    }
+    if (spectatorBirdCarry.animation.active) {
+        spectatorBirdCarry.animation.elapsedSeconds = std::chrono::duration<float>(
+            std::chrono::steady_clock::now() - spectatorBirdCarryStartedAt).count();
+        if (spectatorBirdCarry.animation.elapsedSeconds >= BirdCarryDurationSeconds) {
+            spectatorBirdCarry.animation.active = false;
         }
         glutPostRedisplay();
         glutTimerFunc(16, timer, 0);

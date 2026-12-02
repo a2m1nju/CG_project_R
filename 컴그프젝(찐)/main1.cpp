@@ -161,7 +161,7 @@ namespace {
         case LobbyStage::Result:
             // RESULT can arrive in the same receive batch as the final death.
             // Let the logic timer start and finish the local carry animation.
-            if (localBirdCarry.active || (!isGameOver &&
+            if (localBirdCarry.active || spectatorBirdCarry.animation.active || (!isGameOver &&
                 std::any_of(activeClientNetwork->GetPlayers().begin(),
                     activeClientNetwork->GetPlayers().end(),
                     [](const RemotePlayerView& player) {

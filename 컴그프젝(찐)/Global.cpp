@@ -61,6 +61,7 @@ float shakeTimer = 0.0f;
 float shakeMagnitude = 0.0f;
 
 BirdCarryAnimation localBirdCarry;
+SpectatorBirdCarry spectatorBirdCarry;
 
 bool isGameOver = false;
 

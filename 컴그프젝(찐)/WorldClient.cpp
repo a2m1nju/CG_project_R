@@ -1,5 +1,6 @@
 ﻿#include "ClientNetwork.h"
 #include "Global.h"
+#include "Logic.h"
 #include <cmath>
 #include <iostream>
 #include <algorithm>
@@ -26,7 +27,10 @@ void ClientNetwork::ClearWorld(bool preserveDeathPresentation)
     worldEvents.clear();
     players.clear();
     lastVisualSent = {};
-    if (!preserveDeathPresentation) localBirdCarry = BirdCarryAnimation{};
+    if (!preserveDeathPresentation) {
+        localBirdCarry = BirdCarryAnimation{};
+        spectatorBirdCarry = SpectatorBirdCarry{};
+    }
 }
 
 bool ClientNetwork::TakeWorldEvent(WorldEvent& event)
@@ -424,6 +428,14 @@ int ClientNetwork::HandleWorldPacket(
                 (player.alive && player.deathReason != Wire::DeathReason::None))
             {
                 return -1;
+            }
+            if (isGameOver && player.id != myPlayerId &&
+                previous->alive && !player.alive &&
+                player.deathReason == Wire::DeathReason::Chase) {
+                const auto position = previous->GetRenderPosition();
+                beginSpectatorBirdCarry(player.id,
+                    glm::vec3(position[0], position[1], position[2]),
+                    player.characterId, player.accessories);
             }
             const auto displayed = previous->GetRenderPosition();
             player.slot = previous->slot;

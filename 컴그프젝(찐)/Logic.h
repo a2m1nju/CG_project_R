@@ -1,6 +1,9 @@
 ﻿#pragma once
 #include "Common.h"
+#include "CharacterAppearance.h"
 void beginBirdCarry();
+void beginSpectatorBirdCarry(std::uint32_t playerId, glm::vec3 origin,
+    CharacterId characterId, AccessoryLoadout accessories);
 
 GameSeason getSeasonByZ(int z);
 bool isTreeAt(int x, int z);

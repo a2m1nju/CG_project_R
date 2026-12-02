@@ -1,5 +1,6 @@
 #pragma once
 #include "Common.h"
+#include "CharacterAppearance.h"
 #include "ItemSystem.h"
 #include "ItemSystem.h"
 
@@ -65,6 +66,13 @@ struct BirdCarryAnimation {
 
 constexpr float BirdCarryDurationSeconds = 2.4f;
 extern BirdCarryAnimation localBirdCarry;
+struct SpectatorBirdCarry {
+    BirdCarryAnimation animation;
+    std::uint32_t playerId = 0;
+    CharacterId characterId = CharacterId::Chicken;
+    AccessoryLoadout accessories;
+};
+extern SpectatorBirdCarry spectatorBirdCarry;
 
 extern bool isGameOver;
 

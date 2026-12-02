@@ -806,6 +806,10 @@ void renderObjects(GLuint shader, const glm::mat4& pvMatrix)
         drawCharacter(shader, model, myCharacter, myAccessories.head, myAccessories.back, myAccessories.face);
     }
 
+    if (spectatorBirdCarry.animation.active) {
+        drawBirdCarry(shader, spectatorBirdCarry.animation,
+            spectatorBirdCarry.characterId, spectatorBirdCarry.accessories);
+    }
     if (activeClientNetwork) {
         for (const auto& player : activeClientNetwork->GetPlayers()) {
             if (player.id == activeClientNetwork->GetMyPlayerId() || !player.alive)
@@ -1446,10 +1450,16 @@ GLvoid drawScene()
 				activeClientNetwork->ChaseFrontZ(), cameraTarget.z, blend);
 		}
 	}
-	if (!localBirdCarry.active && !isOnlineSpectating() && activeClientNetwork && activeClientNetwork->ChaseActive()) {
+	if (spectatorBirdCarry.animation.active) {
+		const float flight = birdFlightProgress(spectatorBirdCarry.animation);
+		cameraTarget = spectatorBirdCarry.animation.origin +
+			glm::vec3(0.0f, 2.0f * flight, -7.0f * flight);
+	}
+	if (!localBirdCarry.active && !spectatorBirdCarry.animation.active &&
+		!isOnlineSpectating() && activeClientNetwork && activeClientNetwork->ChaseActive()) {
 		cameraTarget.z = (std::min)(cameraTarget.z, activeClientNetwork->ChaseFrontZ());
 	}
-	if (!localBirdCarry.active) cameraTarget.y = 0.5f;
+	if (!localBirdCarry.active && !spectatorBirdCarry.animation.active) cameraTarget.y = 0.5f;
 
 	glm::mat4 proj = glm::perspective(glm::radians(45.0f), 1280.f / 960.f, 0.1f, 100.f);
 
@@ -1597,7 +1607,7 @@ GLvoid drawScene()
 		}
 	}
 
-	if (isGameOver) {
+	if (isGameOver && !spectatorBirdCarry.animation.active) {
 		if (isOnlineSpectating()) {
 			const std::string status = getSpectatorStatusText();
 
