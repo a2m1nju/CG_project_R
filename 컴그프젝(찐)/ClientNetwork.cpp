@@ -59,6 +59,10 @@ bool ClientNetwork::Connect(const char* serverIp, std::uint16_t port) {
     }
 
     lastState = std::chrono::steady_clock::now();
+    lastPing = lastState;
+    pendingPings.clear();
+    heartbeatNonce = 0;
+    joinPending = false;
     return true;
 }
 
@@ -115,6 +119,8 @@ bool ClientNetwork::RequestJoin(const std::string& nickname)
     characterSelectionPending = false;
     lobby.stage = LobbyStage::Joining;
     lobby.message = "JOINING...";
+    joinRequestedAt = std::chrono::steady_clock::now();
+    joinPending = true;
     return Queue(packet.data(), packet.size());
 }
 bool ClientNetwork::RequestReady(bool ready)
@@ -188,6 +194,7 @@ bool ClientNetwork::RequestRematch(bool agree)
 
 void ClientNetwork::ResetLobby(const char* message)
 {
+    joinPending = false;
     const bool keepResult = lobby.stage == LobbyStage::Result && result.roundId != 0;
     ClearWorld(keepResult);
     lobby = LobbyView{};
@@ -537,6 +544,7 @@ int ClientNetwork::HandleLobbyPacket(
             return -1;
         }
         if (lobby.stage == LobbyStage::Joining) {
+            joinPending = false;
             myPlayerId = playerId;
             lobby.joined = true;
 
@@ -692,6 +700,7 @@ int ClientNetwork::HandleLobbyPacket(
     const auto code = LobbyWire::Read16(packet + 12);
 
     if (lobby.stage == LobbyStage::Joining && !lobby.joined) {
+        joinPending = false;
         lobby = LobbyView{};
     }
 
@@ -719,13 +728,35 @@ bool ClientNetwork::PollDisconnected() {
     const auto now = std::chrono::steady_clock::now();
     if (!pollingStarted) { lastState = now; pollingStarted = true; }
     const auto timedOut = [&]() {
-        if (now - lastState <= std::chrono::seconds(5) &&
-            (!pendingInput || now - pendingSince <= std::chrono::seconds(5)))
-            return false;
-        std::cerr << "Server response timed out.\n";
-        Disconnect();
-        return true;
+        const char* message = nullptr;
+        if (joinPending && now - joinRequestedAt >=
+            std::chrono::seconds(Wire::JoinTimeoutSeconds)) {
+            message = "JOIN RESPONSE TIMED OUT - PRESS GAME START TO RETRY";
+        }
+        else if (!pendingPings.empty() && now - pendingPings.front().second >=
+            std::chrono::seconds(Wire::HeartbeatTimeoutSeconds)) {
+            message = "SERVER HEARTBEAT TIMED OUT";
+        }
+        else if (pendingInput && now - pendingSince > std::chrono::seconds(5)) {
+            message = "MOVE RESPONSE TIMED OUT";
+        }
+        if (message) {
+            std::cerr << message << '\n';
+            Disconnect();
+            lobby.message = message;
+            return true;
+        }
+        return false;
     };
+    if (timedOut()) return true;
+    if (now - lastPing >= std::chrono::seconds(Wire::HeartbeatIntervalSeconds)) {
+        if (++heartbeatNonce == 0) ++heartbeatNonce;
+        auto ping = LobbyWire::MakePacket(Wire::Ping, 4, ++sequence);
+        Wire::Write32(ping.data() + Wire::HeaderSize, heartbeatNonce);
+        if (!Queue(ping.data(), ping.size())) return true;
+        pendingPings.emplace_back(heartbeatNonce, now);
+        lastPing = now;
+    }
     if (!Flush()) return true;
     std::uint8_t buffer[4096];
     const int n = recv(serverSocket, reinterpret_cast<char*>(buffer), sizeof(buffer), 0);
@@ -739,6 +770,30 @@ bool ClientNetwork::PollDisconnected() {
         if (size < Wire::HeaderSize || size > 1024) { Disconnect(); return true; }
         if (receiveBuffer.size() - offset < size) break;
         if (p[2] != 1) { Disconnect(); return true; }
+        if (p[3] == Wire::Ping || p[3] == Wire::Pong) {
+            if (size != Wire::HeartbeatSize || Wire::ReadRoundId(p) != 0) {
+                Disconnect(); return true;
+            }
+            const auto nonce = Wire::Read32(p + Wire::HeaderSize);
+            if (p[3] == Wire::Ping) {
+                auto pong = LobbyWire::MakePacket(Wire::Pong, 4, ++sequence);
+                Wire::Write32(pong.data() + Wire::HeaderSize, nonce);
+                // Queue 실패 시 Disconnect가 수신 버퍼를 지우므로 즉시 반환.
+                if (!Queue(pong.data(), pong.size())) return true;
+                lastState = now;
+            }
+            else {
+                const auto pending = std::find_if(
+                    pendingPings.begin(), pendingPings.end(),
+                    [nonce](const auto& ping) { return ping.first == nonce; });
+                if (pending != pendingPings.end()) {
+                    pendingPings.erase(pendingPings.begin(), pending + 1);
+                    lastState = now;
+                }
+            }
+            offset += size;
+            continue;
+        }
         const int rematchStatus =
             HandleRematchStatePacket(p, size);
 
@@ -879,6 +934,10 @@ void ClientNetwork::Disconnect() {
     receiveBuffer.clear();
     sendBuffer.clear();
     sequence = inputSeq = pendingInput = roundId = 0; pollingStarted = moveReady = false;
+    pendingPings.clear();
+    heartbeatNonce = 0;
+    joinPending = false;
+    lastPing = joinRequestedAt = {};
     if (serverSocket != INVALID_SOCKET) {
         closesocket(serverSocket);
         serverSocket = INVALID_SOCKET;

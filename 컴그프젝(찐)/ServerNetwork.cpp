@@ -599,6 +599,35 @@ bool ServerNetwork::ProcessPackets(
 
         s.sequence = seq;
 
+        if (p[3] == Wire::Ping || p[3] == Wire::Pong) {
+            if (size != Wire::HeartbeatSize || round != 0) {
+                return false;
+            }
+            const auto nonce = Wire::Read32(p + Wire::HeaderSize);
+            if (p[3] == Wire::Ping) {
+                auto pong = LobbyWire::MakePacket(Wire::Pong, 4);
+                Wire::Write32(pong.data() + Wire::HeaderSize, nonce);
+                SendLobby(s, std::move(pong));
+                s.lastReceived = std::chrono::steady_clock::now();
+            }
+            else {
+                const auto pending = std::find_if(
+                    s.pendingPings.begin(), s.pendingPings.end(),
+                    [nonce](const auto& ping) { return ping.first == nonce; });
+                if (pending != s.pendingPings.end() &&
+                    std::chrono::steady_clock::now() - pending->second <
+                        std::chrono::seconds(Wire::HeartbeatTimeoutSeconds)) {
+                    // 유효한 최신 응답은 그보다 앞선 요청까지 확인한 것으로 처리.
+                    s.pendingPings.erase(s.pendingPings.begin(), pending + 1);
+                    s.lastReceived = std::chrono::steady_clock::now();
+                }
+            }
+            offset += size;
+            continue;
+        }
+
+        s.lastReceived = std::chrono::steady_clock::now();
+
         const int lobbyResult =
             HandleLobbyPacket(s, p, size);
 
@@ -992,6 +1021,7 @@ bool ServerNetwork::ProcessPackets(
 void ServerNetwork::Tick(std::uint64_t tick)
 {
     currentTick = tick;
+    const auto now = std::chrono::steady_clock::now();
     if (lobbyRoom) {
         lobbyRoom->recordTick = tick;
     }
@@ -1009,6 +1039,24 @@ void ServerNetwork::Tick(std::uint64_t tick)
             s.drop)
         {
             RemoveSession(i - 1);
+            continue;
+        }
+
+        if (!s.pendingPings.empty() &&
+            now - s.pendingPings.front().second >=
+                std::chrono::seconds(Wire::HeartbeatTimeoutSeconds)) {
+            std::cout << "Heartbeat timed out: " << s.id << '\n';
+            RemoveSession(i - 1);
+            continue;
+        }
+        if (now - s.lastPing >=
+            std::chrono::seconds(Wire::HeartbeatIntervalSeconds)) {
+            if (++s.heartbeatNonce == 0) ++s.heartbeatNonce;
+            auto ping = LobbyWire::MakePacket(Wire::Ping, 4);
+            Wire::Write32(ping.data() + Wire::HeaderSize, s.heartbeatNonce);
+            SendLobby(s, std::move(ping));
+            s.pendingPings.emplace_back(s.heartbeatNonce, now);
+            s.lastPing = now;
         }
     }
 
@@ -1352,6 +1400,7 @@ void ServerNetwork::RunAcceptLoop()
 
                     s.id = nextSessionId++;
                     s.socket = client;
+                    s.lastReceived = s.lastPing = Clock::now();
 
                     std::array<
                         std::uint8_t,

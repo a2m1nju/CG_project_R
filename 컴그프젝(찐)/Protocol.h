@@ -22,6 +22,14 @@ namespace Wire {
     // The starting row is z=0; z=3 and beyond is outside the rear wall.
     constexpr float RearWallZ = 3.0f;
     constexpr std::size_t HeaderSize = 12;
+    // FIX 연결 확인: 경기와 독립적으로 nonce를 주고받는다.
+    constexpr std::uint8_t Ping = 19;
+    constexpr std::uint8_t Pong = 20;
+    constexpr std::size_t HeartbeatSize = HeaderSize + 4;
+    constexpr std::uint32_t HeartbeatIntervalSeconds = 5;
+    constexpr std::uint32_t HeartbeatTimeoutSeconds = 15;
+    constexpr std::uint32_t JoinTimeoutSeconds = 5;
+
     constexpr std::uint8_t Result = 14;
 
     constexpr std::size_t ResultEntrySize = 19;

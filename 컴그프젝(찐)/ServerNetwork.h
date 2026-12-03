@@ -10,10 +10,12 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <deque>
 #include <random>
 #include <vector>
 #include <string>
+#include <utility>
 
 class ServerNetwork {
 public:
@@ -47,6 +49,10 @@ private:
         std::uint32_t inputSeq = 0;
         std::uint32_t roundId = 0;
         std::uint32_t sendSeq = 0;
+        std::uint32_t heartbeatNonce = 0;
+        std::chrono::steady_clock::time_point lastReceived{}, lastPing{};
+        std::deque<std::pair<std::uint32_t,
+            std::chrono::steady_clock::time_point>> pendingPings;
 
         std::uint64_t nextMoveTick = 0;
         bool boostShortCooldownNext = true;

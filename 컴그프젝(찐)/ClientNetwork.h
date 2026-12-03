@@ -13,6 +13,7 @@
 #include <set>
 #include <map>
 #include <string>
+#include <utility>
 
 enum class LobbyStage {
     Title,
@@ -272,6 +273,11 @@ private:
     std::uint32_t myPlayerId = 0;
 
     std::chrono::steady_clock::time_point lastState{}, pendingSince{};
+    std::chrono::steady_clock::time_point lastPing{}, joinRequestedAt{};
+    std::uint32_t heartbeatNonce = 0;
+    std::deque<std::pair<std::uint32_t,
+        std::chrono::steady_clock::time_point>> pendingPings;
+    bool joinPending = false;
 
     std::chrono::steady_clock::time_point lastVisualSent{};
 
