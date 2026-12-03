@@ -86,6 +86,8 @@ namespace {
     const Rect nextButton{ 520, 628, 240, 62 };
     const Rect backButton{ 130, 628, 240, 62 };
     const Rect okButton{ 910, 628, 240, 62 };
+    const Rect statsBackButton{ okButton };
+    const Rect statsOkButton{ backButton };
 
     struct Viewport {
         int x;
@@ -689,10 +691,10 @@ namespace {
         Text(365, 552, Award(true), .55f, 430);
         Text(915, 552, Award(false), .55f, 430);
 
-        Button(backButton, "< BACK");
+        Button(statsBackButton, "< BACK");
 
         Button(
-            okButton,
+            statsOkButton,
             "OK"
         );
     }
@@ -979,10 +981,10 @@ void HandleResultMouse(int button, int state, int x, int y)
         }
     }
     else {
-        if (Contains(backButton, ux, uy)) {
+        if (Contains(statsBackButton, ux, uy)) {
             page = Page::Podium;
         }
-        else if (Contains(okButton, ux, uy)) {
+        else if (Contains(statsOkButton, ux, uy)) {
             ConfirmResult();
         }
     }
