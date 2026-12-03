@@ -736,6 +736,32 @@ void renderObjects(GLuint shader, const glm::mat4& pvMatrix)
 			}
 		}
 
+			// Low wooden fences mark the playable x = -15..15 boundary.
+			for (float edgeX : {-15.5f, 15.5f}) {
+				const auto drawFencePart = [&](const glm::vec3& center,
+					const glm::vec3& size, const glm::vec3& color) {
+					glm::mat4 model = glm::translate(glm::mat4(1.0f), center);
+					model = glm::scale(model, size);
+					glUniformMatrix4fv(glGetUniformLocation(shader, "model"), 1,
+						GL_FALSE, glm::value_ptr(model));
+					if (shader == shaderProgramID) {
+						glUniform1i(useTexLoc, 0);
+						glVertexAttrib3f(1, color.r, color.g, color.b);
+					}
+					glDrawArrays(GL_TRIANGLES, 0, 36);
+				};
+				drawFencePart(glm::vec3(edgeX, 0.3f, currentZ - 10.0f),
+					glm::vec3(0.12f, 0.12f, 41.0f),
+					glm::vec3(0.38f, 0.24f, 0.13f));
+				for (int postZ = currentZ - drawRangeFront;
+					postZ <= currentZ + drawRangeBack; ++postZ) {
+					if (postZ % 2 != 0) continue;
+					drawFencePart(glm::vec3(edgeX, 0.35f, static_cast<float>(postZ)),
+						glm::vec3(0.22f, 0.7f, 0.22f),
+						glm::vec3(0.29f, 0.18f, 0.10f));
+				}
+			}
+
 			// 자동차
 			for (const auto& car : cars) {
 				if (car.z < currentZ - drawRangeFront || car.z > currentZ + drawRangeBack) continue;

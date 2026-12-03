@@ -999,7 +999,12 @@ void timer(int value)
         isMoving = false;
     }
 
-		for (auto& logObj : logs) {
+		const float playerXBeforeLogCarry = playerPos.x;
+		static int carriedLogIndex = -1;
+		int selectedLogIndex = -1;
+		float closestLogDistance = 0.0f;
+		for (std::size_t i = 0; i < logs.size(); ++i) {
+			auto& logObj = logs[i];
 			// 슬로우 효과 적용
 			if (!activeClientNetwork) {
 				logObj.x += logObj.speed;
@@ -1011,16 +1016,33 @@ void timer(int value)
 					logObj.x = 20.0f;
 				}
 			}
-			bool onLog = (std::abs(playerPos.z - logObj.z) < 0.1f) &&
-				(playerPos.x >= logObj.x - logObj.width / 2.0f - 0.3f) &&
-				(playerPos.x <= logObj.x + logObj.width / 2.0f + 0.3f);
-
-			if (!isMoving && onLog) {
-				playerPos.x += logObj.speed;
-				playerTargetPos.x += logObj.speed;
-				playerStartPos.x += logObj.speed;
-				restingY = 0.93f;
+			const float distance = std::abs(playerXBeforeLogCarry - logObj.x);
+			const bool onLog = std::abs(playerPos.z - logObj.z) < 0.1f &&
+				distance <= logObj.width / 2.0f + 0.3f;
+			if (!isMoving && onLog &&
+				(selectedLogIndex < 0 || distance < closestLogDistance)) {
+				selectedLogIndex = static_cast<int>(i);
+				closestLogDistance = distance;
 			}
+		}
+		if (!isMoving && carriedLogIndex >= 0 &&
+			carriedLogIndex < static_cast<int>(logs.size())) {
+			const auto& previousLog = logs[carriedLogIndex];
+			if (std::abs(playerPos.z - previousLog.z) < 0.1f &&
+				std::abs(playerXBeforeLogCarry - previousLog.x) <=
+				previousLog.width / 2.0f + 0.3f) {
+				selectedLogIndex = carriedLogIndex;
+			}
+		}
+		carriedLogIndex = selectedLogIndex;
+		if (carriedLogIndex >= 0) {
+			const float speed = logs[carriedLogIndex].speed;
+			const float carryDistance = glm::clamp(playerPos.x + speed,
+				-15.0f, 15.0f) - playerPos.x;
+			playerPos.x += carryDistance;
+			playerTargetPos.x += carryDistance;
+			playerStartPos.x += carryDistance;
+			restingY = 0.93f;
 		}
 
 		// [충돌 검사 시작]
