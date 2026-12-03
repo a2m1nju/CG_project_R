@@ -2,6 +2,9 @@
 #include <iostream>
 #include <string>
 #include <thread>
+#include <chrono>
+#include <atomic>
+#include <system_error>
 
 bool ServerApp::Initialize(std::uint16_t port) {
     if (initialized) { //중복 초기화 방지
@@ -27,18 +30,68 @@ bool ServerApp::Initialize(std::uint16_t port) {
     return true;
 }
 
-void ServerApp::Run() {
+bool ServerApp::Run() {
     if (!initialized) { //초기화 완료 후 실행
-        return;
+        return false;
     }
 
     std::cout << "Server listening on port " << port << ".\n";
     std::cout << "Press Enter to stop." << std::endl;
-    std::thread acceptThread(&ServerNetwork::RunAcceptLoop, &network);
-    std::string input;
-    std::getline(std::cin, input);
+    std::atomic<bool> finished{ false };
+    bool success = false;
+    std::thread acceptThread;
+    try {
+        acceptThread = std::thread([&] {
+            success = network.RunAcceptLoop();
+            finished.store(true);
+        });
+    }
+    catch (const std::system_error& error) {
+        std::cerr << "Server worker failed: " << error.what() << '\n';
+        return false;
+    }
+
+    const HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD mode = 0;
+    const bool console = GetConsoleMode(input, &mode) != FALSE;
+    bool stopRequested = false;
+    // 입력 대기 중에도 통신 루프 종료를 확인해 오류 후 무한 대기를 방지.
+    while (!finished.load() && !stopRequested) {
+        if (console) {
+            DWORD count = 0;
+            if (!GetNumberOfConsoleInputEvents(input, &count)) stopRequested = true;
+            while (count-- > 0 && !stopRequested) {
+                INPUT_RECORD event{};
+                DWORD read = 0;
+                if (!ReadConsoleInputW(input, &event, 1, &read) || read == 0) {
+                    stopRequested = true;
+                }
+                else if (event.EventType == KEY_EVENT && event.Event.KeyEvent.bKeyDown &&
+                    event.Event.KeyEvent.wVirtualKeyCode == VK_RETURN) {
+                    stopRequested = true;
+                }
+            }
+        }
+        else {
+            DWORD available = 1;
+            if (GetFileType(input) == FILE_TYPE_PIPE &&
+                !PeekNamedPipe(input, nullptr, 0, nullptr, &available, nullptr)) {
+                stopRequested = true;
+            }
+            if (!stopRequested && available != 0) {
+                char value = 0;
+                DWORD read = 0;
+                if (!ReadFile(input, &value, 1, &read, nullptr) || read == 0 ||
+                    value == '\r' || value == '\n') stopRequested = true;
+            }
+        }
+        if (!stopRequested && !finished.load()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    }
     network.StopAccepting();
     acceptThread.join();
+    return success;
 }
 
 void ServerApp::Shutdown() {

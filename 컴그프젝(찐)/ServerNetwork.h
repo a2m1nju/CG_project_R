@@ -29,7 +29,7 @@ public:
     ServerNetwork& operator=(const ServerNetwork&) = delete;
 
     bool Initialize(std::uint16_t port);
-    void RunAcceptLoop();
+    bool RunAcceptLoop();
     void StopAccepting();
     void Shutdown();
 
@@ -112,6 +112,7 @@ private:
     void RemoveSession(std::size_t index);
     bool ProcessPackets(TransportSession& session, std::uint64_t tick);
     bool Flush(TransportSession& session);
+    void DrainShutdown();
     void Tick(std::uint64_t tick);
 
     TransportSession* FindSession(SessionId id);

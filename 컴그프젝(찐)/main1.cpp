@@ -265,7 +265,9 @@ int main(int argc, char** argv)
             return EXIT_FAILURE;
         }
         activeClientNetwork = &network;
-        std::cout << "Connected to " << argv[1] << ":9000\n";
+        if (network.IsConnecting()) {
+            std::cout << "Connecting to " << argv[1] << ":9000...\n";
+        }
     }
 
     // GLUT에는 실행 파일명만 전달

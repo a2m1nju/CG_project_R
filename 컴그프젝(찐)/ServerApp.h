@@ -17,7 +17,7 @@ public:
     ServerApp& operator=(const ServerApp&) = delete;
 
     bool Initialize(std::uint16_t port);
-    void Run();
+    bool Run();
     void Shutdown();
 
 private:

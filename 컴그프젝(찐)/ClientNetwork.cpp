@@ -96,14 +96,6 @@ bool ClientNetwork::Connect(const char* serverIp, std::uint16_t port) {
         return false;
     }
 
-    if (connect(serverSocket, reinterpret_cast<const sockaddr*>(&address),
-                sizeof(address)) == SOCKET_ERROR) {
-        std::cerr << "connect failed for " << serverIp << ':' << port
-                  << " (error " << WSAGetLastError() << ")\n";
-        Disconnect();
-        return false;
-    }
-
     u_long nonBlocking = 1;
     if (ioctlsocket(serverSocket, FIONBIO, &nonBlocking) == SOCKET_ERROR) {
         std::cerr << "ioctlsocket failed: " << WSAGetLastError() << '\n';
@@ -111,12 +103,68 @@ bool ClientNetwork::Connect(const char* serverIp, std::uint16_t port) {
         return false;
     }
 
+    connectStartedAt = std::chrono::steady_clock::now();
+    const int result = connect(serverSocket, reinterpret_cast<const sockaddr*>(&address),
+        sizeof(address));
+    if (result == SOCKET_ERROR) {
+        const int error = WSAGetLastError();
+        if (error != WSAEWOULDBLOCK && error != WSAEINPROGRESS) {
+            std::cerr << "connect failed for " << serverIp << ':' << port
+                << " (error " << error << ")\n";
+            Disconnect("CONNECTION FAILED - PRESS GAME START TO RETRY");
+            return false;
+        }
+        connecting = true;
+        lobby.message = "CONNECTING TO SERVER...";
+    }
+    else {
+        connecting = false;
+        std::cout << "Connected to " << serverAddress << ':' << serverPort << '\n';
+    }
     lastState = std::chrono::steady_clock::now();
     lastPing = lastState;
     pendingPings.clear();
     heartbeatNonce = 0;
     joinPending = false;
     return true;
+}
+
+bool ClientNetwork::PollConnecting()
+{
+    fd_set writable, failed;
+    FD_ZERO(&writable);
+    FD_ZERO(&failed);
+    FD_SET(serverSocket, &writable);
+    FD_SET(serverSocket, &failed);
+    timeval timeout{};
+    const int ready = select(0, nullptr, &writable, &failed, &timeout);
+    int error = 0;
+    int errorSize = sizeof(error);
+    if (ready == SOCKET_ERROR || (ready > 0 &&
+        (getsockopt(serverSocket, SOL_SOCKET, SO_ERROR,
+            reinterpret_cast<char*>(&error), &errorSize) == SOCKET_ERROR || error != 0))) {
+        std::cerr << "connect failed: " << (error != 0 ? error : WSAGetLastError()) << '\n';
+        Disconnect("CONNECTION FAILED - PRESS GAME START TO RETRY");
+        return true;
+    }
+    if (ready == 0) {
+        if (std::chrono::steady_clock::now() - connectStartedAt >=
+            std::chrono::seconds(Wire::ConnectTimeoutSeconds)) {
+            Disconnect("CONNECTION TIMED OUT - PRESS GAME START TO RETRY");
+            return true;
+        }
+        return false;
+    }
+    connecting = false;
+    lastState = lastPing = std::chrono::steady_clock::now();
+    std::cout << "Connected to " << serverAddress << ':' << serverPort << '\n';
+    lobby.message = "CONNECTED";
+    if (!pendingJoinNickname.empty()) {
+        const auto nickname = std::move(pendingJoinNickname);
+        pendingJoinNickname.clear();
+        if (!SendJoin(nickname)) return true;
+    }
+    return false;
 }
 
 ClientNetwork* activeClientNetwork = nullptr;
@@ -141,15 +189,6 @@ bool ClientNetwork::RequestJoin(const std::string& nickname)
     if (lobby.stage != LobbyStage::Title) {
         return false;
     }
-    if (!IsConnected()) {
-        //재경기 실패로 연결까지 끊겼다면 기존 주소로 접속 후 JOIN
-        const auto address = serverAddress;
-        const auto port = serverPort;
-        if (address.empty() || port == 0 || !Connect(address.c_str(), port)) {
-            lobby.message = "CONNECTION FAILED - PRESS GAME START TO RETRY";
-            return false;
-        }
-    }
     if (nickname.empty() || nickname.size() > 24) {
         return false;
     }
@@ -158,6 +197,25 @@ bool ClientNetwork::RequestJoin(const std::string& nickname)
             return false;
         }
     }
+    if (!IsConnected() && !connecting) {
+        // 기존 주소로 접속을 시작하고 완료 후 JOIN을 한 번만 전송.
+        const auto address = serverAddress;
+        if (address.empty() || serverPort == 0 || !Connect(address.c_str(), serverPort)) {
+            lobby.message = "CONNECTION FAILED - PRESS GAME START TO RETRY";
+            return false;
+        }
+    }
+    if (connecting) {
+        pendingJoinNickname = nickname;
+        lobby.stage = LobbyStage::Joining;
+        lobby.message = "CONNECTING TO SERVER...";
+        return true;
+    }
+    return SendJoin(nickname);
+}
+
+bool ClientNetwork::SendJoin(const std::string& nickname)
+{
     auto packet = LobbyWire::MakePacket(
         LobbyWire::Join, 1 + nickname.size(), ++sequence);
     packet[12] =
@@ -332,6 +390,10 @@ bool ClientNetwork::RequestAppearanceSelection(CharacterId id, AccessoryLoadout 
 }
 bool ClientNetwork::RequestLeave()
 {
+    if (connecting) {
+        Disconnect("CONNECTION CANCELLED");
+        return true;
+    }
     if (!IsConnected() ||
         lobby.stage == LobbyStage::Title ||
         lobby.leaving)
@@ -752,8 +814,11 @@ int ClientNetwork::HandleLobbyPacket(
         if (size != 13) {
             return -1;
         }
-        ResetLobby(packet[12] == LobbyWire::CloseTimeout
-            ? "REMATCH RESPONSE TIMED OUT" : "ROOM CLOSED");
+        const auto reason = packet[12];
+        serverShutdownReceived = reason == LobbyWire::CloseServerShutdown;
+        ResetLobby(serverShutdownReceived ? "SERVER SHUT DOWN"
+            : reason == LobbyWire::CloseTimeout ? "REMATCH RESPONSE TIMED OUT"
+            : reason == LobbyWire::CloseCancelLoading ? "LOADING CANCELLED" : "ROOM CLOSED");
 
         return 1;
     }
@@ -805,6 +870,10 @@ int ClientNetwork::HandleLobbyPacket(
     return 1;
 }
 bool ClientNetwork::PollDisconnected() {
+    if (connecting) {
+        if (PollConnecting()) return true;
+        if (connecting) return false;
+    }
     if (!IsConnected()) return false;
     const auto now = std::chrono::steady_clock::now();
     if (!pollingStarted) { lastState = now; pollingStarted = true; }
@@ -823,8 +892,7 @@ bool ClientNetwork::PollDisconnected() {
         }
         if (message) {
             std::cerr << message << '\n';
-            Disconnect();
-            lobby.message = message;
+            Disconnect(message);
             return true;
         }
         return false;
@@ -902,6 +970,11 @@ bool ClientNetwork::PollDisconnected() {
             ? worldResult  : HandleLobbyPacket(p, size);
         if (lobbyResult < 0) {
             Disconnect();
+            return true;
+        }
+        if (serverShutdownReceived) {
+            // 알림 처리 후에는 수신 버퍼를 더 참조하지 않고 연결을 정리.
+            Disconnect("SERVER SHUT DOWN");
             return true;
         }
 
@@ -1018,8 +1091,8 @@ void ClientNetwork::ResetRound()
     // Online rounds restart only through the rematch vote.
 }
 
-void ClientNetwork::Disconnect() {
-    ResetLobby("SERVER DISCONNECTED");
+void ClientNetwork::Disconnect(const char* message) {
+    ResetLobby(message);
     if (lobby.stage != LobbyStage::Result) {
         myPlayerId = 0; //결과 보존 중에는 본인 표시 유지
     }
@@ -1032,9 +1105,14 @@ void ClientNetwork::Disconnect() {
     heartbeatNonce = 0;
     joinPending = false;
     lastPing = joinRequestedAt = {};
+    connecting = serverShutdownReceived = false;
+    pendingJoinNickname.clear();
+    connectStartedAt = {};
     if (serverSocket != INVALID_SOCKET) {
-        closesocket(serverSocket);
+        const auto socket = serverSocket;
         serverSocket = INVALID_SOCKET;
+        shutdown(socket, SD_BOTH);
+        closesocket(socket);
     }
 
     if (winsockInitialized) {

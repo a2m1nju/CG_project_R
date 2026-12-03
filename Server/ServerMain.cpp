@@ -8,7 +8,7 @@ int main() {
         return 1;
     }
 
-    app.Run();
+    const bool success = app.Run();
     app.Shutdown();
-    return 0;
+    return success ? 0 : 1;
 }

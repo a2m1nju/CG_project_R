@@ -144,12 +144,14 @@ public:
 
     bool Connect(const char* serverIp, std::uint16_t port);
     bool PollDisconnected();
-    void Disconnect();
+    void Disconnect(const char* message = "SERVER DISCONNECTED");
 
     bool IsConnected() const
     {
-        return serverSocket != INVALID_SOCKET;
+        return serverSocket != INVALID_SOCKET && !connecting;
     }
+
+    bool IsConnecting() const { return connecting; }
 
     bool Ready() const
     {
@@ -250,6 +252,8 @@ public:
 
 private:
     bool CanRematch() const;
+    bool PollConnecting();
+    bool SendJoin(const std::string& nickname);
     bool IsStaleRound(std::uint32_t receivedRound) const;
     void ResetLobby(const char* message);
     std::chrono::steady_clock::time_point rematchDeadline{};
@@ -262,6 +266,10 @@ private:
 
     SOCKET serverSocket = INVALID_SOCKET;
     bool winsockInitialized = false;
+    bool connecting = false;
+    bool serverShutdownReceived = false;
+    std::chrono::steady_clock::time_point connectStartedAt{};
+    std::string pendingJoinNickname;
 
     std::vector<std::uint8_t> receiveBuffer, sendBuffer;
 

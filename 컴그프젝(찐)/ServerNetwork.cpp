@@ -314,6 +314,9 @@ void ServerNetwork::CloseLobby(SessionId leaverId, std::uint8_t reason)
 
     auto& room = *lobbyRoom;
     items.RemovePlayer(leaverId);
+    if (room.phase == ServicePhase::LOADING && reason == LobbyWire::CloseNormal) {
+        reason = LobbyWire::CloseCancelLoading;
+    }
 
     if (room.phase == ServicePhase::PLAYING) {
         const auto it = std::find(
@@ -1323,7 +1326,7 @@ void ServerNetwork::Tick(std::uint64_t tick)
     }
 }
 
-void ServerNetwork::RunAcceptLoop()
+bool ServerNetwork::RunAcceptLoop()
 {
     using Clock = std::chrono::steady_clock;
 
@@ -1333,6 +1336,7 @@ void ServerNetwork::RunAcceptLoop()
 
     auto nextTick = Clock::now() + interval;
     std::uint64_t tick = 0;
+    bool success = true;
 
     while (!stopping.load()) {
         fd_set readable;
@@ -1369,7 +1373,8 @@ void ServerNetwork::RunAcceptLoop()
         if (ready == SOCKET_ERROR) {
             std::cerr << "select failed: "
                 << WSAGetLastError() << '\n';
-            return;
+            success = false;
+            break;
         }
 
         if (stopping.load()) {
@@ -1475,14 +1480,63 @@ void ServerNetwork::RunAcceptLoop()
             nextTick += interval;
         }
     }
+    stopping.store(true);
+    DrainShutdown();
+    return success;
+}
+
+void ServerNetwork::DrainShutdown()
+{
+    // 접속·명령 처리를 끝낸 네트워크 루프에서만 종료 통지를 등록.
+    if (listenSocket != INVALID_SOCKET) {
+        closesocket(listenSocket);
+        listenSocket = INVALID_SOCKET;
+    }
+    for (std::size_t i = 0; i < sessionCount; ++i) {
+        auto& session = sessions[i];
+        session.receiveBuffer.clear();
+        if (session.drop) { session.sendBuffer.clear(); continue; }
+        auto packet = LobbyWire::MakePacket(LobbyWire::RoomClose, 1);
+        packet[12] = LobbyWire::CloseServerShutdown;
+        SendLobby(session, std::move(packet));
+    }
+    const auto deadline = std::chrono::steady_clock::now() +
+        std::chrono::seconds(Wire::ShutdownDrainSeconds);
+    while (std::chrono::steady_clock::now() < deadline) {
+        fd_set writable;
+        FD_ZERO(&writable);
+        bool pending = false;
+        for (std::size_t i = 0; i < sessionCount; ++i) {
+            auto& session = sessions[i];
+            if (session.drop || session.sendBuffer.empty()) continue;
+            if (!Flush(session)) {
+                session.drop = true;
+                session.sendBuffer.clear();
+            }
+            else if (!session.sendBuffer.empty()) {
+                pending = true;
+                FD_SET(session.socket, &writable);
+            }
+        }
+        if (!pending) break;
+        timeval timeout{ 0, 20000 };
+        if (select(0, nullptr, &writable, nullptr, &timeout) == SOCKET_ERROR) break;
+    }
+    for (std::size_t i = 0; i < sessionCount; ++i) {
+        if (sessions[i].socket != INVALID_SOCKET) shutdown(sessions[i].socket, SD_BOTH);
+    }
 }
 
 void ServerNetwork::RemoveSession(std::size_t index)
 {
+    if (index >= sessionCount || sessions[index].socket == INVALID_SOCKET) return;
     CloseLobby(sessions[index].id);
 
     const auto id = sessions[index].id;
-    closesocket(sessions[index].socket);
+    const auto socket = sessions[index].socket;
+    sessions[index].socket = INVALID_SOCKET;
+    shutdown(socket, SD_BOTH);
+    closesocket(socket);
 
     --sessionCount;
 
@@ -1505,7 +1559,10 @@ void ServerNetwork::Shutdown()
 {
     world.Players().fill(PlayerState{});
     for (std::size_t i = 0; i < sessionCount; ++i) {
-        closesocket(sessions[i].socket);
+        if (sessions[i].socket != INVALID_SOCKET) {
+            shutdown(sessions[i].socket, SD_BOTH);
+            closesocket(sessions[i].socket);
+        }
         sessions[i] = TransportSession{};
     }
 

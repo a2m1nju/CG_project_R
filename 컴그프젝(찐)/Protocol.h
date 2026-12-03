@@ -30,6 +30,8 @@ namespace Wire {
     constexpr std::uint32_t HeartbeatIntervalSeconds = 5;
     constexpr std::uint32_t HeartbeatTimeoutSeconds = 15;
     constexpr std::uint32_t JoinTimeoutSeconds = 5;
+    constexpr std::uint32_t ConnectTimeoutSeconds = 5;
+    constexpr std::uint32_t ShutdownDrainSeconds = 2;
 
     constexpr std::uint8_t Result = 14;
 
@@ -191,6 +193,8 @@ namespace LobbyWire {
 
     constexpr std::uint8_t CloseNormal = 0;
     constexpr std::uint8_t CloseTimeout = 1;
+    constexpr std::uint8_t CloseServerShutdown = 2;
+    constexpr std::uint8_t CloseCancelLoading = 3;
 
     constexpr std::uint16_t Busy = 1;
     constexpr std::uint16_t BadPhase = 2;
