@@ -9,6 +9,59 @@
 
 #pragma comment(lib, "Ws2_32.lib")
 
+namespace {
+    // 단계와 무관하게 알려진 서버 메시지의 본문 크기부터 검사한다.
+    bool ValidServerPacketSize(const std::uint8_t* packet, std::size_t size)
+    {
+        if ((packet[3] == LobbyWire::Welcome || packet[3] == LobbyWire::QueueState ||
+            packet[3] == LobbyWire::ReadyLobbyState || packet[3] == LobbyWire::RoomClose ||
+            packet[3] == LobbyWire::Error || packet[3] == Wire::AssignedId) &&
+            Wire::ReadRoundId(packet) != 0) return false;
+        switch (packet[3]) {
+        case Wire::Ping:
+        case Wire::Pong:
+            return size == Wire::HeartbeatSize && Wire::ReadRoundId(packet) == 0;
+        case LobbyWire::Welcome: return size == 20;
+        case LobbyWire::QueueState: return size == 17;
+        case LobbyWire::ReadyLobbyState: return size >= 18;
+        case LobbyWire::RoomClose: return size == 13;
+        case LobbyWire::Error: return size == 19;
+        case Wire::AssignedId: return size == Wire::AssignedIdSize;
+        case Wire::State: return size == Wire::StateSize;
+        case Wire::Result: return size == Wire::ResultSize;
+        case Wire::RematchState: return size == Wire::RematchStateSize;
+        case Wire::WorldBegin: return size == Wire::WorldBeginSize;
+        case Wire::WorldLane: return size == Wire::WorldLaneSize;
+        case Wire::WorldActor: return size == Wire::WorldActorSize;
+        case Wire::WorldEnd: return size == Wire::WorldEndSize;
+        case Wire::Start: return size == 19 + 17 * 3;
+        case Wire::PlayerStates:
+            return size >= 17 && packet[16] <= 3 &&
+                size == 17 + Wire::PlayerStateRecordSize * packet[16];
+        case Wire::ItemIdentity: return size == Wire::ItemIdentitySize;
+        case Wire::ItemBegin: return size == Wire::ItemBeginSize;
+        case Wire::ItemEntry: return size == Wire::ItemEntrySize;
+        case Wire::ItemEnd: return size == Wire::ItemEndSize;
+        case Wire::ItemRemoved: return size == Wire::ItemRemovedSize;
+        case Wire::InventoryState: return size == Wire::InventoryStateSize;
+        case Wire::ItemEffect: return size == Wire::ItemEffectSize;
+        case Wire::BananaPlaced: return size == Wire::BananaPlacedSize;
+        case Wire::BananaHit: return size == Wire::BananaHitSize;
+        case Wire::ItemSpawned: return size == Wire::ItemSpawnedSize;
+        default: return false;
+        }
+    }
+}
+
+bool ClientNetwork::IsStaleRound(std::uint32_t receivedRound) const
+{
+    if (receivedRound == 0) return false;
+    if (cancelledRoundId != 0 &&
+        !Wire::Newer(receivedRound, cancelledRoundId)) return true;
+    return latestRoundId != 0 && receivedRound != latestRoundId &&
+        !Wire::Newer(receivedRound, latestRoundId);
+}
+
 bool ClientNetwork::Connect(const char* serverIp, std::uint16_t port) {
     if (winsockInitialized || serverIp == nullptr || port == 0) {
         return false;
@@ -80,6 +133,7 @@ bool ClientNetwork::Flush() {
 }
 bool ClientNetwork::Queue(const std::uint8_t* p, std::size_t size) {
     if (!IsConnected() || sendBuffer.size() + size > 16384) { Disconnect(); return false; }
+    latestRequestSequences[p[3]] = Wire::Read32(p + 4);
     sendBuffer.insert(sendBuffer.end(), p, p + size); return Flush();
 }
 bool ClientNetwork::RequestJoin(const std::string& nickname)
@@ -139,6 +193,7 @@ bool ClientNetwork::RequestReady(bool ready)
     Wire::Write32(packet.data() + 12, lobby.epoch);
     packet[16] = ready ? 1 : 0;
     lobby.readyPending = true;
+    requestedReady = ready;
     return Queue(packet.data(), packet.size());
 }
 bool ClientNetwork::CanRematch() const
@@ -194,6 +249,8 @@ bool ClientNetwork::RequestRematch(bool agree)
 
 void ClientNetwork::ResetLobby(const char* message)
 {
+    if (roundId != 0) cancelledRoundId = roundId;
+    latestRequestSequences.fill(0);
     joinPending = false;
     const bool keepResult = lobby.stage == LobbyStage::Result && result.roundId != 0;
     ClearWorld(keepResult);
@@ -545,6 +602,7 @@ int ClientNetwork::HandleLobbyPacket(
         }
         if (lobby.stage == LobbyStage::Joining) {
             joinPending = false;
+            latestRequestSequences[LobbyWire::Join] = 0;
             myPlayerId = playerId;
             lobby.joined = true;
 
@@ -565,7 +623,8 @@ int ClientNetwork::HandleLobbyPacket(
             return -1;
         }
         if (!lobby.joined ||
-            lobby.stage == LobbyStage::Title ||
+            (lobby.stage != LobbyStage::Joining &&
+                lobby.stage != LobbyStage::Matching) ||
             lobby.leaving)
         {
             return 1;
@@ -641,26 +700,32 @@ int ClientNetwork::HandleLobbyPacket(
         }
 
         if (!lobby.joined ||
-            lobby.stage == LobbyStage::Title ||
+            (lobby.stage != LobbyStage::Joining &&
+                lobby.stage != LobbyStage::Matching &&
+                lobby.stage != LobbyStage::Ready) ||
             lobby.leaving)
         {
             return 1;
         }
 
-        if (lobby.epoch != 0 &&
-            epoch != lobby.epoch &&
-            !Wire::Newer(epoch, lobby.epoch))
+        if (epoch == 0) return -1;
+        if (latestLobbyEpoch != 0 && epoch != lobby.epoch &&
+            !Wire::Newer(epoch, latestLobbyEpoch))
         {
             return 1;
         }
 
         lobby.stage = LobbyStage::Ready;
+        latestLobbyEpoch = epoch;
         lobby.epoch = epoch;
         lobby.count = 3;
         lobby.members = std::move(members);
-        lobby.readyPending = false;
         for (const auto& member : lobby.members) {
             if (member.id == myPlayerId) {
+                if (lobby.readyPending && member.ready == requestedReady) {
+                    lobby.readyPending = false;
+                    latestRequestSequences[LobbyWire::Ready] = 0;
+                }
                 myCharacterId = member.characterId;
                 myAccessories = member.accessories;
                 savedAccessories[static_cast<std::size_t>(myCharacterId)] = myAccessories;
@@ -670,6 +735,7 @@ int ClientNetwork::HandleLobbyPacket(
                     myAccessories.back == requestedAccessories.back &&
                     myAccessories.face == requestedAccessories.face) {
                     characterSelectionPending = false;
+                    latestRequestSequences[LobbyWire::CharacterSelection] = 0;
                 }
                 break;
             }
@@ -698,24 +764,39 @@ int ClientNetwork::HandleLobbyPacket(
     }
 
     const auto code = LobbyWire::Read16(packet + 12);
+    const auto rejectedType = packet[14];
+    const auto rejectedSequence = Wire::Read32(packet + 15);
+    if (rejectedSequence == 0 ||
+        latestRequestSequences[rejectedType] != rejectedSequence) {
+        return 1; // 이전 요청의 오류가 현재 요청의 대기 상태를 해제하지 않음.
+    }
+    latestRequestSequences[rejectedType] = 0;
 
-    if (lobby.stage == LobbyStage::Joining && !lobby.joined) {
+    if (rejectedType == LobbyWire::Join &&
+        lobby.stage == LobbyStage::Joining && !lobby.joined) {
         joinPending = false;
         lobby = LobbyView{};
     }
 
-    lobby.readyPending = false;
-    characterSelectionPending = false;
-    lobby.leaving = false;
+    if (rejectedType == LobbyWire::Ready) lobby.readyPending = false;
+    if (rejectedType == LobbyWire::CharacterSelection) characterSelectionPending = false;
+    if (rejectedType == LobbyWire::Leave) lobby.leaving = false;
+    if (rejectedType == 9) { pendingInput = 0; moveReady = false; }
 
     if (code == LobbyWire::Busy) {
         lobby.message = "ROOM IS FULL OR UNAVAILABLE";
+    }
+    else if (code == LobbyWire::Full) {
+        lobby.message = "ROOM IS FULL";
+    }
+    else if (code == LobbyWire::InProgress) {
+        lobby.message = "MATCH IS ALREADY IN PROGRESS";
     }
     else if (code == LobbyWire::Duplicate) {
         lobby.message = "ALREADY JOINED";
     }
     else if (code == LobbyWire::Stale) {
-        lobby.message = "OLD LOBBY REQUEST REJECTED";
+        lobby.message = "OLD REQUEST REJECTED";
     }
     else {
         lobby.message = "REQUEST NOT ALLOWED IN THIS PHASE";
@@ -767,9 +848,20 @@ bool ClientNetwork::PollDisconnected() {
     while (receiveBuffer.size() - offset >= 2) {
         const auto* p = receiveBuffer.data() + offset;
         const std::size_t size = (std::size_t(p[0]) << 8) | p[1];
-        if (size < Wire::HeaderSize || size > 1024) { Disconnect(); return true; }
+        if (size < Wire::HeaderSize || size > Wire::MaxPacketSize) { Disconnect(); return true; }
         if (receiveBuffer.size() - offset < size) break;
         if (p[2] != 1) { Disconnect(); return true; }
+        if (!ValidServerPacketSize(p, size)) { Disconnect(); return true; }
+        const auto serverSequence = Wire::Read32(p + 4);
+        if (!Wire::Newer(serverSequence, lastServerSequence)) {
+            offset += size;
+            continue;
+        }
+        lastServerSequence = serverSequence;
+        if (IsStaleRound(Wire::ReadRoundId(p))) {
+            offset += size;
+            continue;
+        }
         if (p[3] == Wire::Ping || p[3] == Wire::Pong) {
             if (size != Wire::HeartbeatSize || Wire::ReadRoundId(p) != 0) {
                 Disconnect(); return true;
@@ -934,6 +1026,8 @@ void ClientNetwork::Disconnect() {
     receiveBuffer.clear();
     sendBuffer.clear();
     sequence = inputSeq = pendingInput = roundId = 0; pollingStarted = moveReady = false;
+    lastServerSequence = latestRoundId = cancelledRoundId = latestLobbyEpoch = 0;
+    latestRequestSequences.fill(0);
     pendingPings.clear();
     heartbeatNonce = 0;
     joinPending = false;

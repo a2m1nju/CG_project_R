@@ -10,6 +10,32 @@
 
 #pragma comment(lib, "Ws2_32.lib")
 
+namespace {
+    bool ValidClientPacketSize(const std::uint8_t* packet, std::size_t size)
+    {
+        switch (packet[3]) {
+        case LobbyWire::Join: return size >= 14 && size <= 37;
+        case LobbyWire::Ready: return size == 17;
+        case LobbyWire::CharacterSelection: return size == 20;
+        case LobbyWire::Leave: return size == 13;
+        case Wire::Ping:
+        case Wire::Pong: return size == Wire::HeartbeatSize;
+        case Wire::Loaded:
+        case Wire::RematchOpen:
+        case Wire::Reset: return size == Wire::HeaderSize;
+        case Wire::Rematch: return size == Wire::RematchSize;
+        case Wire::WorldPosition: return size == Wire::PositionSize;
+        case Wire::VisualPose: return size == Wire::VisualPoseSize;
+        case Wire::PickupRequest: return size == Wire::PickupRequestSize;
+        case Wire::ItemSpawnRequest: return size == Wire::ItemSpawnRequestSize;
+        case Wire::ItemSwitch: return size == Wire::ItemSwitchSize;
+        case Wire::ItemUse: return size == Wire::ItemUseSize;
+        case 9: return size == 17;
+        default: return false;
+        }
+    }
+}
+
 bool ServerNetwork::Initialize(std::uint16_t port)
 {
     if (winsockInitialized || port == 0) {
@@ -434,9 +460,11 @@ int ServerNetwork::HandleLobbyPacket(
         const auto result = coordinator.Enqueue(session.id);
 
         if (result.code != 0) {
+            const auto code = room.phase == ServicePhase::READY_LOBBY ||
+                result.code == 3 ? LobbyWire::Full : LobbyWire::InProgress;
             SendLobbyError(
                 session,
-                LobbyWire::Busy,
+                code,
                 type,
                 sequence);
             return 1;
@@ -577,7 +605,7 @@ bool ServerNetwork::ProcessPackets(
         const std::size_t size =
             (std::size_t(p[0]) << 8) | p[1];
 
-        if (size < Wire::HeaderSize || size > 1024) {
+        if (size < Wire::HeaderSize || size > Wire::MaxPacketSize) {
             return false;
         }
 
@@ -587,6 +615,9 @@ bool ServerNetwork::ProcessPackets(
 
         if (p[2] != 1) {
             return false;
+        }
+        if (!ValidClientPacketSize(p, size)) {
+            return false; // 잘못된 본문은 단계·순번 검사보다 먼저 거절.
         }
 
         const auto seq = Wire::Read32(p + 4);
@@ -659,6 +690,12 @@ bool ServerNetwork::ProcessPackets(
                     SendStart(
                         static_cast<std::uint32_t>(tick));
                 }
+            }
+            else {
+                SendLobbyError(s,
+                    lobbyRoom && round != lobbyRoom->roundId
+                        ? LobbyWire::Stale : LobbyWire::BadPhase,
+                    p[3], seq);
             }
 
             offset += size;
@@ -789,7 +826,8 @@ bool ServerNetwork::ProcessPackets(
         {
             SendLobbyError(
                 s,
-                LobbyWire::BadPhase,
+                lobbyRoom && round != lobbyRoom->roundId
+                    ? LobbyWire::Stale : LobbyWire::BadPhase,
                 p[3],
                 seq);
 

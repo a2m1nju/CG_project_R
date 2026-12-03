@@ -22,6 +22,7 @@ namespace Wire {
     // The starting row is z=0; z=3 and beyond is outside the rear wall.
     constexpr float RearWallZ = 3.0f;
     constexpr std::size_t HeaderSize = 12;
+    constexpr std::size_t MaxPacketSize = 4096;
     // FIX 연결 확인: 경기와 독립적으로 nonce를 주고받는다.
     constexpr std::uint8_t Ping = 19;
     constexpr std::uint8_t Pong = 20;
@@ -195,6 +196,8 @@ namespace LobbyWire {
     constexpr std::uint16_t BadPhase = 2;
     constexpr std::uint16_t Duplicate = 3;
     constexpr std::uint16_t Stale = 4;
+    constexpr std::uint16_t Full = 5;
+    constexpr std::uint16_t InProgress = 6;
 
     inline std::uint16_t Read16(const std::uint8_t* p)
     {

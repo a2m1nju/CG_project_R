@@ -111,6 +111,9 @@ int ClientNetwork::HandleWorldPacket(
     {
         const auto round = Wire::ReadRoundId(p);
         const bool fromResult = lobby.stage == LobbyStage::Result;
+        if (round == roundId && lobby.stage == LobbyStage::Playing) {
+            return 1; // 이미 시작한 경기의 중복 초기화로 되돌아가지 않음.
+        }
         if (fromResult && (!result.rematchAllowed || result.roomClosing ||
             result.roundId != roundId || !Wire::Newer(round, roundId)))
         {
@@ -165,6 +168,7 @@ int ClientNetwork::HandleWorldPacket(
             lobby.message = "LOADING SHARED WORLD...";
 
             roundId = round;
+            latestRoundId = round;
             worldGeneration = generation;
             initialMinZ = minZ;
             initialMaxZ = maxZ;
@@ -297,6 +301,9 @@ int ClientNetwork::HandleWorldPacket(
     }
     else if (p[3] == Wire::Start)
     {
+        if (Wire::ReadRoundId(p) == roundId && lobby.stage == LobbyStage::Playing) {
+            return 1; // 이미 적용한 START로 현재 경기 상태를 초기화하지 않음.
+        }
         if (size < 19 ||
             lobby.stage != LobbyStage::Loading ||
             !worldReady ||

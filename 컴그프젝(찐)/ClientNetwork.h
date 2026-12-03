@@ -250,6 +250,7 @@ public:
 
 private:
     bool CanRematch() const;
+    bool IsStaleRound(std::uint32_t receivedRound) const;
     void ResetLobby(const char* message);
     std::chrono::steady_clock::time_point rematchDeadline{};
 
@@ -265,6 +266,12 @@ private:
     std::vector<std::uint8_t> receiveBuffer, sendBuffer;
 
     std::uint32_t sequence = 0;
+    std::uint32_t lastServerSequence = 0;
+    std::uint32_t latestRoundId = 0;
+    std::uint32_t cancelledRoundId = 0;
+    std::uint32_t latestLobbyEpoch = 0;
+    std::array<std::uint32_t, 256> latestRequestSequences{};
+    bool requestedReady = false;
     std::uint32_t inputSeq = 0;
     std::uint32_t pendingInput = 0;
     std::uint32_t roundId = 0;
